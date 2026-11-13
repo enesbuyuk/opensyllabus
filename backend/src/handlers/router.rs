@@ -108,6 +108,8 @@ fn api_routes(state: &AppState) -> Router<AppState> {
         .route("/search", get(search::search))
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/audit-logs", get(settings::audit_logs))
+        .route("/audit-logs/search", get(settings::search_audit_logs))
+        .route("/audit-logs/actors", get(settings::audit_actors))
         // JSON bodies are small; uploads override this per route.
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
 }

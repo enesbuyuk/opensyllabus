@@ -721,6 +721,23 @@ export interface AuditLog {
   created_at: string
 }
 
+export interface AuditLogPage {
+  items: AuditLog[]
+  /** Entries matching the filters. */
+  total: number
+  page: number
+  per_page: number
+}
+
+/** A user that appears in the audit log. */
+export interface AuditActor {
+  id: string
+  name: string
+  email: string
+  role: string
+  entries: number
+}
+
 export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> }
 }

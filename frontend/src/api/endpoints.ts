@@ -181,6 +181,19 @@ export const calendarApi = {
   skip: (id: string, date: string) => api.post<T.CalendarEvent>(`/calendar/events/${id}/skip`, { date }),
 }
 
+export type AuditSearch = {
+  page?: number
+  per_page?: number
+  /** Action prefix, e.g. `attendance`. */
+  action?: string
+  actor_id?: string
+  /** ISO-8601, inclusive. */
+  from?: string
+  /** ISO-8601, exclusive. */
+  to?: string
+  q?: string
+}
+
 export const miscApi = {
   dashboard: () => api.get<T.Dashboard>('/dashboard'),
   myProgress: () => api.get<T.CourseProgress[]>('/me/progress'),
@@ -190,4 +203,6 @@ export const miscApi = {
   updateSettings: (body: Partial<Pick<T.PlatformSettings, 'platform_name' | 'default_timezone' | 'support_email'>>) =>
     api.patch<T.PlatformSettings>('/settings', body),
   auditLogs: (q: { limit?: number; action?: string; before?: string } = { limit: 200 }) => api.get<T.AuditLog[]>('/audit-logs', q),
+  searchAuditLogs: (q: AuditSearch) => api.get<T.AuditLogPage>('/audit-logs/search', q),
+  auditActors: () => api.get<T.AuditActor[]>('/audit-logs/actors'),
 }
