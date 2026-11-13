@@ -5,6 +5,7 @@ pub mod attendance;
 pub mod course;
 pub mod curriculum;
 pub mod group;
+pub mod meeting_notes;
 pub mod misc;
 pub mod submission;
 pub mod user;

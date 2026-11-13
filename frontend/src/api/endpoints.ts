@@ -170,6 +170,18 @@ export type EventInput = {
   recurrence?: Omit<T.Recurrence, 'freq'> & { freq: T.RecurrenceFreq | 'none' }
   timezone?: string
   takes_attendance?: boolean
+  note_taker_ids?: string[]
+}
+
+export type EventNoteInput = { occurrence_date?: string; title?: string; body?: string; file_ids?: string[] }
+
+export const meetingNotesApi = {
+  list: (course_id?: string) => api.get<T.MeetingNotesEvent[]>('/meeting-notes', { course_id }),
+  event: (eventId: string) => api.get<T.EventNotes>(`/calendar/events/${eventId}/notes`),
+  create: (eventId: string, body: EventNoteInput) => api.post<T.EventNote>(`/calendar/events/${eventId}/notes`, body),
+  update: (id: string, body: EventNoteInput) => api.patch<T.EventNote>(`/event-notes/${id}`, body),
+  remove: (id: string) => api.delete(`/event-notes/${id}`),
+  upload: (eventId: string, file: File) => api.upload<T.FileMeta>(`/calendar/events/${eventId}/notes/files`, file),
 }
 
 export const calendarApi = {

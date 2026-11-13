@@ -121,6 +121,9 @@ pub struct CalendarEvent {
     /// Occurrence dates removed from the series (YYYY-MM-DD).
     #[sqlx(skip)]
     pub skipped_dates: Vec<String>,
+    /// Users who may write meeting notes for this event (admins always may).
+    #[sqlx(skip)]
+    pub note_taker_ids: Vec<String>,
 }
 
 /// Repeat rule of a calendar event.
@@ -178,6 +181,8 @@ pub struct CalendarEventInput {
     pub timezone: Option<String>,
     /// Take attendance for this event; omitted leaves it unchanged.
     pub takes_attendance: Option<bool>,
+    /// Users who may write meeting notes (enrolled in the course, or admins); omitted leaves them unchanged.
+    pub note_taker_ids: Option<Vec<String>>,
 }
 
 /// Unified calendar entry: instructor-defined events, assignment deadlines and course milestones.
@@ -201,6 +206,8 @@ pub struct CalendarEntry {
     pub event_id: Option<String>,
     /// Instructor-defined event that takes attendance.
     pub takes_attendance: bool,
+    /// Instructor-defined event: users who may write meeting notes.
+    pub note_taker_ids: Vec<String>,
     /// Set when the entry is one occurrence of a repeating event.
     pub series: Option<EventSeries>,
 }

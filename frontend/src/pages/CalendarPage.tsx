@@ -1,13 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from 'date-fns'
-import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat, Trash2, Video } from 'lucide-react'
+import { CalendarCheck, CalendarDays, NotebookPen, ChevronLeft, ChevronRight, Plus, Repeat, Trash2, Video } from 'lucide-react'
 import * as React from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import { calendarApi, type EventInput } from '@/api/endpoints'
+import { calendarApi, usersApi, type EventInput } from '@/api/endpoints'
 import { CourseSelect } from '@/components/course-select'
 import { Field } from '@/components/form'
 import { EmptyState, ErrorState, PageHeader } from '@/components/page'
@@ -65,6 +65,7 @@ const eventSchema = z
     until: z.string(),
     count: z.number({ message: 'Enter a number' }).int().min(1, 'At least 1').max(500, 'At most 500'),
     takes_attendance: z.boolean(),
+    note_taker_ids: z.array(z.string()),
   })
   .refine((v) => !v.ends_at || v.ends_at >= v.starts_at, { message: 'End must be after start', path: ['ends_at'] })
   .refine((v) => v.repeat === 'none' || v.end_mode !== 'until' || (v.until && v.until >= v.starts_at.slice(0, 10)), {
@@ -75,7 +76,7 @@ type EventForm = z.infer<typeof eventSchema>
 
 const NO_REPEAT = { repeat: 'none', interval: 1, weekdays: [], end_mode: 'never', until: '', count: 10 } as const
 // The dialog's hooks run while it is closed too: every field needs a value before the first reset().
-const EMPTY_EVENT: EventForm = { course_id: '', title: '', kind: 'session', starts_at: '', ends_at: '', location: '', description: '', takes_attendance: false, ...NO_REPEAT, weekdays: [] }
+const EMPTY_EVENT: EventForm = { course_id: '', title: '', kind: 'session', starts_at: '', ends_at: '', location: '', description: '', takes_attendance: false, note_taker_ids: [], ...NO_REPEAT, weekdays: [] }
 
 function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean; onOpenChange: (o: boolean) => void; entry: CalendarEntry | null; defaultDate?: string }) {
   const { timezone } = useAuth()
@@ -102,6 +103,7 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
             location: entry.location,
             description: entry.description,
             takes_attendance: entry.takes_attendance,
+            note_taker_ids: entry.note_taker_ids,
             ...(rule
               ? {
                   repeat: rule.freq,
@@ -122,6 +124,7 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
             location: '',
             description: '',
             takes_attendance: false,
+            note_taker_ids: [],
             ...NO_REPEAT,
             weekdays: [],
           },
@@ -133,6 +136,9 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
   const weekdays = form.watch('weekdays')
   const interval = form.watch('interval')
   const startsAt = form.watch('starts_at')
+  const courseId = form.watch('course_id')
+  const noteTakers = form.watch('note_taker_ids')
+  const people = useQuery({ queryKey: ['users', 'course', courseId], queryFn: () => usersApi.list({ course_id: courseId }), enabled: open && !!courseId, select: (us) => us.filter((u) => u.is_active) })
   // Weekly with no day picked: start from the start date's weekday.
   React.useEffect(() => {
     if (repeat === 'weekly' && weekdays?.length === 0 && startsAt) form.setValue('weekdays', [isoWeekday(startsAt)])
@@ -140,6 +146,7 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
 
   const done = () => {
     qc.invalidateQueries({ queryKey: ['calendar'] })
+    qc.invalidateQueries({ queryKey: ['meeting-notes'] })
     onOpenChange(false)
   }
   const onSubmit = form.handleSubmit(async (v) => {
@@ -166,6 +173,7 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
       recurrence,
       timezone: tz,
       takes_attendance: v.takes_attendance,
+      note_taker_ids: v.note_taker_ids,
     }
     try {
       if (entry?.event_id) await calendarApi.update(entry.event_id, body)
@@ -322,6 +330,51 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
               </span>
             </span>
           </label>
+          <fieldset className="space-y-2 rounded-lg border p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-0.5">
+                <legend className="text-[13px] font-medium">Meeting notes</legend>
+                <p className="text-xs text-muted-foreground">
+                  Pick who can write notes and upload files for {repeat !== 'none' ? 'each meeting' : 'this meeting'}. Admins always can; everyone in the course can read them.
+                </p>
+              </div>
+              {entry?.event_id && entry.note_taker_ids.length > 0 && (
+                <Button asChild variant="outline" size="sm" className="shrink-0">
+                  <Link to={`/meeting-notes?event=${entry.event_id}`}>
+                    <NotebookPen /> Open notes
+                  </Link>
+                </Button>
+              )}
+            </div>
+            {people.isLoading ? (
+              <Skeleton className="h-16 w-full" />
+            ) : !people.data?.length ? (
+              <p className="text-xs text-muted-foreground">Nobody is enrolled in this course yet.</p>
+            ) : (
+              <ul className="max-h-44 divide-y overflow-y-auto rounded-md border" aria-label="Note takers">
+                {people.data.map((p) => {
+                  const on = noteTakers.includes(p.id)
+                  return (
+                    <li key={p.id}>
+                      <label className="flex cursor-pointer items-center gap-2.5 px-2.5 py-1.5 text-sm hover:bg-accent">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={on}
+                          onChange={() =>
+                            form.setValue('note_taker_ids', on ? noteTakers.filter((x) => x !== p.id) : [...noteTakers, p.id], { shouldDirty: true })
+                          }
+                        />
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                        <span className="truncate text-xs text-muted-foreground">{p.email}</span>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {errors.note_taker_ids?.message && <p className="text-xs text-destructive">{errors.note_taker_ids.message}</p>}
+          </fieldset>
           <DialogFooter className="sm:justify-between">
             {entry?.event_id ? (
               <Button type="button" variant="ghost" className="text-destructive" onClick={() => setConfirm(true)}>
@@ -543,6 +596,13 @@ export function CalendarPage() {
                       </div>
                       {isSafeMeetingUrl(e.meeting_url) && classPhase(e.starts_at, e.ends_at) !== 'ended' && <JoinClassButton url={e.meeting_url} size="sm" />}
                       <Badge variant={KIND_STYLE[e.kind].badge}>{CALENDAR_KIND_LABELS[e.kind]}</Badge>
+                      {e.event_id && e.note_taker_ids.length > 0 && (
+                        <Button asChild variant="outline" size="sm">
+                          <Link to={`/meeting-notes?event=${e.event_id}`}>
+                            <NotebookPen /> Notes
+                          </Link>
+                        </Button>
+                      )}
                       {isAdmin && e.event_id && e.takes_attendance && (
                         <Button asChild variant="outline" size="sm">
                           <Link

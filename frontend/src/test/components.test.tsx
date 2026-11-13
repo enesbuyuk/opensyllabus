@@ -139,7 +139,7 @@ describe('CalendarPage', () => {
     const course = { id: 'c1', title: 'Robot Eli', status: 'published' }
     const series = {
       id: 'event:e1:2026-10-21', kind: 'lab', title: 'Lab', description: '', starts_at: '2026-10-21T07:00:00.000Z', ends_at: null, all_day: false,
-      location: '', course_id: 'c1', course_title: 'Robot Eli', link: null, event_id: 'e1',
+      location: '', course_id: 'c1', course_title: 'Robot Eli', link: null, event_id: 'e1', takes_attendance: false, note_taker_ids: [],
       series: { recurrence: { freq: 'weekly', interval: 1, weekdays: [1, 3], until: null, count: null }, starts_at: '2026-10-19T07:00:00.000Z', ends_at: null, timezone: 'Europe/Istanbul', occurrence_date: '2026-10-21' },
     }
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

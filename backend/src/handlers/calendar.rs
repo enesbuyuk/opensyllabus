@@ -86,6 +86,7 @@ fn event_entry(e: &CalendarEvent, starts_at: String, ends_at: Option<String>, se
         meeting_url: None,
         event_id: Some(e.id.clone()),
         takes_attendance: e.takes_attendance,
+        note_taker_ids: e.note_taker_ids.clone(),
         series,
     }
 }
@@ -136,7 +137,9 @@ pub async fn entries(State(state): State<AppState>, user: AuthUser, Query(q): Qu
         .bind(&from)
         .fetch_all(&state.pool)
         .await?;
-        for e in events.into_iter().map(with_series) {
+        let takers = note_takers_of_course(&state.pool, cid).await?;
+        for mut e in events.into_iter().map(with_series) {
+            e.note_taker_ids = takers.iter().filter(|(ev, _)| *ev == e.id).map(|(_, u)| u.clone()).collect();
             out.extend(event_entries(&e, &from, &to));
         }
         let assignments = assignment_repo::list(
@@ -167,6 +170,7 @@ pub async fn entries(State(state): State<AppState>, user: AuthUser, Query(q): Qu
                 meeting_url: None,
                 event_id: None,
                 takes_attendance: false,
+                note_taker_ids: vec![],
                 series: None,
             });
         }
@@ -217,6 +221,7 @@ pub async fn entries(State(state): State<AppState>, user: AuthUser, Query(q): Qu
                 meeting_url: None,
                 event_id: None,
                 takes_attendance: false,
+                note_taker_ids: vec![],
                 series: None,
             });
         }
@@ -298,6 +303,7 @@ async fn class_entries(
             meeting_url: if open { lesson_meeting.or_else(|| slot.meeting_url.clone()) } else { slot.meeting_url.clone() },
             event_id: None,
             takes_attendance: false,
+            note_taker_ids: vec![],
             series: None,
         });
     }
@@ -385,13 +391,64 @@ fn resolve(req: CalendarEventInput, base: Option<&CalendarEvent>, default_tz: &s
     Ok(r)
 }
 
-async fn load(state: &AppState, id: &str) -> AppResult<CalendarEvent> {
+/// (event id, user id) of every note taker of the course's events.
+async fn note_takers_of_course(pool: &sqlx::SqlitePool, course_id: &str) -> AppResult<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT t.event_id, t.user_id FROM event_note_takers t JOIN calendar_events e ON e.id = t.event_id
+         JOIN users u ON u.id = t.user_id WHERE e.course_id = ? ORDER BY u.name COLLATE NOCASE",
+    )
+    .bind(course_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub(crate) async fn load(state: &AppState, id: &str) -> AppResult<CalendarEvent> {
     let e: CalendarEvent = sqlx::query_as(&format!("{EVENT_SELECT} WHERE e.id = ?"))
         .bind(id)
         .fetch_optional(&state.pool)
         .await?
         .ok_or(AppError::NotFound("Event"))?;
-    Ok(with_series(e))
+    let mut e = with_series(e);
+    e.note_taker_ids = sqlx::query_scalar(
+        "SELECT t.user_id FROM event_note_takers t JOIN users u ON u.id = t.user_id WHERE t.event_id = ? ORDER BY u.name COLLATE NOCASE",
+    )
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(e)
+}
+
+/// Checks requested note takers: each must be active and enrolled in the course, or an admin.
+async fn check_note_takers(state: &AppState, course_id: &str, ids: Option<Vec<String>>) -> AppResult<Option<Vec<String>>> {
+    let Some(mut ids) = ids else { return Ok(None) };
+    ids.sort();
+    ids.dedup();
+    for uid in &ids {
+        let ok: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users u WHERE u.id = ?1 AND u.is_active = 1
+               AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM course_enrollments e WHERE e.user_id = ?1 AND e.course_id = ?2))",
+        )
+        .bind(uid)
+        .bind(course_id)
+        .fetch_one(&state.pool)
+        .await?;
+        if ok == 0 {
+            return Err(AppError::field("note_taker_ids", "Note takers must be enrolled in the course"));
+        }
+    }
+    Ok(Some(ids))
+}
+
+/// Replaces an event's note takers with checked ids; `None` leaves them unchanged.
+async fn write_note_takers(state: &AppState, event_id: &str, ids: Option<Vec<String>>) -> AppResult<()> {
+    let Some(ids) = ids else { return Ok(()) };
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("DELETE FROM event_note_takers WHERE event_id = ?").bind(event_id).execute(&mut *tx).await?;
+    for uid in &ids {
+        sqlx::query("INSERT INTO event_note_takers (event_id, user_id) VALUES (?, ?)").bind(event_id).bind(uid).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 #[utoipa::path(post, path = "/api/v1/calendar/events", tag = "calendar", request_body = CalendarEventInput, responses((status = 201, body = CalendarEvent)))]
@@ -403,6 +460,7 @@ pub async fn create(
 ) -> AppResult<Response> {
     let course_id = req.course_id.clone().ok_or_else(|| AppError::field("course_id", "Select a course"))?;
     access::course_for(&state.pool, &admin, &course_id).await?;
+    let takers = check_note_takers(&state, &course_id, req.note_taker_ids.clone()).await?;
     let r = resolve(req, None, state.timezone().name())?;
     let id = new_id();
     let ts = now();
@@ -432,6 +490,7 @@ pub async fn create(
     .bind(&ts)
     .execute(&state.pool)
     .await?;
+    write_note_takers(&state, &id, takers).await?;
     let e = load(&state, &id).await?;
     log_event(&state, &admin, "calendar.event_create", &e, &ip).await;
     Ok(created(e))
@@ -444,7 +503,10 @@ async fn log_event(state: &AppState, admin: &AdminUser, action: &str, e: &Calend
         action,
         "calendar_event",
         Some(&e.id),
-        serde_json::json!({ "title": e.title, "course": e.course_title, "starts_at": e.starts_at, "takes_attendance": e.takes_attendance }),
+        serde_json::json!({
+            "title": e.title, "course": e.course_title, "starts_at": e.starts_at,
+            "takes_attendance": e.takes_attendance, "note_takers": e.note_taker_ids.len(),
+        }),
         ip.0.as_deref(),
     )
     .await;
@@ -463,7 +525,9 @@ pub async fn update(
     ApiJson(req): ApiJson<CalendarEventInput>,
 ) -> AppResult<Response> {
     let e = load(&state, &id).await?;
+    let takers = check_note_takers(&state, &e.course_id, req.note_taker_ids.clone()).await?;
     let r = resolve(req, Some(&e), state.timezone().name())?;
+    write_note_takers(&state, &id, takers).await?;
     let rec = r.recurrence.as_ref();
     // Skipped dates belong to the old pattern; a series that stops repeating drops them.
     let exceptions = if rec.is_some() { to_json(&e.skipped_dates) } else { "[]".to_string() };

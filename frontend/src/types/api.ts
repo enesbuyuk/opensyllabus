@@ -462,6 +462,8 @@ export interface CalendarEvent {
   takes_attendance: boolean
   recurrence: Recurrence | null
   skipped_dates: string[]
+  /** Users who may write meeting notes (admins always may). */
+  note_taker_ids: string[]
 }
 
 export type RecurrenceFreq = 'daily' | 'weekly' | 'monthly'
@@ -519,6 +521,8 @@ export interface CalendarEntry {
   event_id: string | null
   /** Instructor-defined event that takes attendance. */
   takes_attendance: boolean
+  /** Instructor-defined event: users who may write meeting notes. */
+  note_taker_ids: string[]
   series: EventSeries | null
 }
 
@@ -719,6 +723,47 @@ export interface AuditLog {
   details: string
   ip_address: string | null
   created_at: string
+}
+
+/** A note written for one occurrence of a calendar event. */
+export interface EventNote {
+  id: string
+  event_id: string
+  /** YYYY-MM-DD in the event timezone. */
+  occurrence_date: string
+  title: string
+  /** Markdown. */
+  body: string
+  author_id: string | null
+  author_name: string | null
+  files: FileMeta[]
+  created_at: string
+  updated_at: string
+  can_edit: boolean
+}
+
+export interface MeetingNotesEvent {
+  event_id: string
+  title: string
+  kind: CalendarEventKind
+  course_id: string
+  course_title: string
+  starts_at: string
+  ends_at: string | null
+  location: string
+  timezone: string
+  recurrence: Recurrence | null
+  note_takers: UserSummary[]
+  can_write: boolean
+  note_count: number
+  last_note_at: string | null
+}
+
+export interface EventNotes {
+  event: MeetingNotesEvent
+  /** Dates a note can be written for, newest first. */
+  occurrences: string[]
+  notes: EventNote[]
 }
 
 export interface AuditLogPage {

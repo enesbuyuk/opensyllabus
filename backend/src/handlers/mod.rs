@@ -12,6 +12,7 @@ pub mod dashboard;
 pub mod files;
 pub mod groups;
 pub mod health;
+pub mod meeting_notes;
 pub mod notifications;
 pub mod progress;
 pub mod resources;

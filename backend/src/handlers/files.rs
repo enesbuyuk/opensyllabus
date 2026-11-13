@@ -54,6 +54,19 @@ async fn can_read(state: &AppState, user: &User, f: &FileRow) -> AppResult<bool>
             return Ok(true);
         }
     }
+    // Attachment of a meeting note on an event in a visible course.
+    let note_courses: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT e.course_id FROM event_note_files nf JOIN event_notes n ON n.id = nf.note_id
+         JOIN calendar_events e ON e.id = n.event_id WHERE nf.file_id = ?",
+    )
+    .bind(&f.id)
+    .fetch_all(&state.pool)
+    .await?;
+    for cid in note_courses {
+        if access::course_for(&state.pool, user, &cid).await.is_ok() {
+            return Ok(true);
+        }
+    }
     // Cover image of a visible course.
     let courses: Vec<String> =
         sqlx::query_scalar("SELECT id FROM courses WHERE cover_file_id = ?").bind(&f.id).fetch_all(&state.pool).await?;

@@ -102,6 +102,10 @@ fn api_routes(state: &AppState) -> Router<AppState> {
         .route("/calendar/events", post(calendar::create))
         .route("/calendar/events/{id}", axum::routing::patch(calendar::update).delete(calendar::delete))
         .route("/calendar/events/{id}/skip", post(calendar::skip_occurrence))
+        .route("/calendar/events/{id}/notes", get(meeting_notes::event_notes).post(meeting_notes::create))
+        .route("/calendar/events/{id}/notes/files", post(meeting_notes::upload).layer(upload_limit))
+        .route("/event-notes/{id}", axum::routing::patch(meeting_notes::update).delete(meeting_notes::delete))
+        .route("/meeting-notes", get(meeting_notes::list))
         // Overview
         .route("/dashboard", get(dashboard::dashboard))
         .route("/analytics", get(analytics::analytics))

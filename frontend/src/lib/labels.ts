@@ -130,6 +130,7 @@ export const AUDIT_CATEGORIES: { value: string; label: string }[] = [
   { value: 'auth', label: 'Sign-ins and passwords' },
   { value: 'attendance', label: 'Attendance' },
   { value: 'calendar', label: 'Calendar events' },
+  { value: 'meeting_note', label: 'Meeting notes' },
   { value: 'course', label: 'Courses and enrollment' },
   { value: 'week', label: 'Weeks' },
   { value: 'lesson', label: 'Lessons' },

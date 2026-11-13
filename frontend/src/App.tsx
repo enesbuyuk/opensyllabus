@@ -22,6 +22,7 @@ const LessonPage = lazy(() => import('@/pages/LessonPage'), 'LessonPage')
 const AssignmentsPage = lazy(() => import('@/pages/AssignmentsPage'), 'AssignmentsPage')
 const AssignmentPage = lazy(() => import('@/pages/AssignmentPage'), 'AssignmentPage')
 const CalendarPage = lazy(() => import('@/pages/CalendarPage'), 'CalendarPage')
+const MeetingNotesPage = lazy(() => import('@/pages/MeetingNotesPage'), 'MeetingNotesPage')
 const ResourcesPage = lazy(() => import('@/pages/ResourcesPage'), 'ResourcesPage')
 const AnnouncementsPage = lazy(() => import('@/pages/AnnouncementsPage'), 'AnnouncementsPage')
 const ProgressPage = lazy(() => import('@/pages/ProgressPage'), 'ProgressPage')
@@ -95,6 +96,7 @@ export function App() {
                     <Route path="assignments" element={<AssignmentsPage />} />
                     <Route path="assignments/:id" element={<AssignmentPage />} />
                     <Route path="calendar" element={<CalendarPage />} />
+                    <Route path="meeting-notes" element={<MeetingNotesPage />} />
                     <Route path="resources" element={<ResourcesPage />} />
                     <Route path="announcements" element={<AnnouncementsPage />} />
                     <Route path="progress" element={<ProgressPage />} />
