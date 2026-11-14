@@ -3,12 +3,13 @@ use utoipa::ToSchema;
 
 use super::{misc::Recurrence, submission::FileMeta, user::UserSummary};
 
-/// A note written for one occurrence of a calendar event.
+/// A note written for one meeting: an occurrence of a calendar event, or a lesson's class.
 #[derive(Serialize, ToSchema)]
 pub struct EventNote {
     pub id: String,
-    pub event_id: String,
-    /// Occurrence the note is about (YYYY-MM-DD in the event timezone).
+    pub event_id: Option<String>,
+    pub lesson_id: Option<String>,
+    /// Meeting date (YYYY-MM-DD; for an event in its timezone). Empty for a lesson without a class date.
     pub occurrence_date: String,
     pub title: String,
     /// Markdown.
@@ -22,16 +23,22 @@ pub struct EventNote {
     pub can_edit: bool,
 }
 
-/// An event on the meeting notes page.
+/// Something meeting notes are kept for: a calendar event or a lesson.
 #[derive(Serialize, ToSchema)]
-pub struct MeetingNotesEvent {
-    pub event_id: String,
+pub struct MeetingNotesSubject {
+    /// `event` or `lesson`.
+    pub subject: String,
+    /// Event or lesson id.
+    pub id: String,
     pub title: String,
+    /// Event type (`session`, `lab`, ...) or `lesson`.
     pub kind: String,
     pub course_id: String,
     pub course_title: String,
-    /// First occurrence.
-    pub starts_at: String,
+    /// Lessons: their week.
+    pub week_number: Option<i64>,
+    /// Event: first occurrence. Lesson: its class start, when scheduled.
+    pub starts_at: Option<String>,
     pub ends_at: Option<String>,
     pub location: String,
     pub timezone: String,
@@ -43,21 +50,28 @@ pub struct MeetingNotesEvent {
     pub last_note_at: Option<String>,
 }
 
-/// One event with its notes, newest occurrence first.
+/// One event or lesson with its notes, newest meeting first.
 #[derive(Serialize, ToSchema)]
 pub struct EventNotes {
-    pub event: MeetingNotesEvent,
-    /// Occurrence dates a note can be written for: past ones and those in the next two weeks, newest first.
+    pub subject: MeetingNotesSubject,
+    /// Meeting dates a note can be written for, newest first: past occurrences and those in the next
+    /// two weeks for an event; the class date (or `""`) for a lesson.
     pub occurrences: Vec<String>,
     pub notes: Vec<EventNote>,
 }
 
 #[derive(Deserialize, ToSchema)]
 pub struct EventNoteInput {
-    /// Required when creating.
+    /// Required when creating a note for an event; ignored for lessons.
     pub occurrence_date: Option<String>,
     pub title: Option<String>,
     pub body: Option<String>,
-    /// Attached files (uploaded through `POST /calendar/events/{id}/notes/files`), in order; omitted leaves them unchanged.
+    /// Attached files (uploaded through the `notes/files` endpoint), in order; omitted leaves them unchanged.
     pub file_ids: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct NoteTakersInput {
+    /// Users who may write notes: enrolled in the course, or admins.
+    pub user_ids: Vec<String>,
 }

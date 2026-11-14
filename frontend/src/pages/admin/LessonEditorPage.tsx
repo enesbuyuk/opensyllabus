@@ -1,12 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye, Plus, Send } from 'lucide-react'
+import { Eye, NotebookPen, Plus, Save, Send } from 'lucide-react'
 import * as React from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import { coursesApi, curriculumApi } from '@/api/endpoints'
+import { coursesApi, curriculumApi, meetingNotesApi, usersApi } from '@/api/endpoints'
 import { Field } from '@/components/form'
 import { ListEditor } from '@/components/list-editor'
 import { MarkdownEditor } from '@/components/markdown-editor'
@@ -16,7 +16,7 @@ import { PublishBadge } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, NativeSelect, Textarea } from '@/components/ui/input'
-import { Checkbox } from '@/components/ui/misc'
+import { Checkbox, Skeleton } from '@/components/ui/misc'
 import { VideoEmbed } from '@/components/video-embed'
 import { ResourceDialog } from '@/features/resources/ResourceDialog'
 import { useBreadcrumbs } from '@/lib/breadcrumbs'
@@ -57,6 +57,70 @@ print(f"I = {current * 1000:.1f} mA")
 
 ## Summary
 `
+
+/** Who may write meeting notes for this lesson. Saved on its own, outside the lesson form. */
+function LessonNoteTakers({ lessonId, courseId }: { lessonId: string; courseId: string }) {
+  const qc = useQueryClient()
+  const notes = useQuery({ queryKey: ['meeting-notes', 'lesson', lessonId], queryFn: () => meetingNotesApi.notes('lesson', lessonId) })
+  const people = useQuery({
+    queryKey: ['users', 'course', courseId],
+    queryFn: () => usersApi.list({ course_id: courseId }),
+    select: (us) => us.filter((u) => u.is_active),
+  })
+  const saved = React.useMemo(() => notes.data?.subject.note_takers.map((u) => u.id) ?? [], [notes.data])
+  const [picked, setPicked] = React.useState<string[]>([])
+  React.useEffect(() => setPicked(saved), [saved])
+  const changed = picked.length !== saved.length || picked.some((id) => !saved.includes(id))
+  const save = useMutation({
+    mutationFn: () => meetingNotesApi.setLessonNoteTakers(lessonId, picked),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['meeting-notes'] })
+      toast.success('Note takers saved')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const count = notes.data?.notes.length ?? 0
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Meeting notes</CardTitle>
+        <CardDescription>Pick who can write notes and upload files for this lesson. Admins always can; students who can open the lesson read them.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {people.isLoading || notes.isLoading ? (
+          <Skeleton className="h-16 w-full" />
+        ) : !people.data?.length ? (
+          <p className="text-[13px] text-muted-foreground">Nobody is enrolled in this course yet.</p>
+        ) : (
+          <ul className="max-h-52 divide-y overflow-y-auto rounded-md border" aria-label="Note takers">
+            {people.data.map((p) => {
+              const on = picked.includes(p.id)
+              return (
+                <li key={p.id}>
+                  <label className="flex cursor-pointer items-center gap-2.5 px-2.5 py-1.5 text-sm hover:bg-accent">
+                    <Checkbox checked={on} onCheckedChange={(c) => setPicked((cur) => (c ? [...cur, p.id] : cur.filter((x) => x !== p.id)))} />
+                    <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </CardContent>
+      <CardFooter className="justify-between gap-2">
+        <Button asChild variant="ghost" size="sm">
+          <Link to={`/meeting-notes?lesson=${lessonId}`}>
+            <NotebookPen /> {count ? `${count} ${count === 1 ? 'note' : 'notes'}` : 'Open notes'}
+          </Link>
+        </Button>
+        <Button type="button" size="sm" onClick={() => save.mutate()} loading={save.isPending} disabled={!changed}>
+          <Save /> Save
+        </Button>
+      </CardFooter>
+    </Card>
+  )
+}
 
 export function LessonEditorPage() {
   const { id = '' } = useParams()
@@ -284,6 +348,7 @@ export function LessonEditorPage() {
               </Button>
             </CardFooter>
           </Card>
+          <LessonNoteTakers lessonId={l.id} courseId={l.course_id} />
         </div>
       </div>
     </form>

@@ -725,11 +725,12 @@ export interface AuditLog {
   created_at: string
 }
 
-/** A note written for one occurrence of a calendar event. */
+/** A note written for one meeting: an occurrence of a calendar event, or a lesson's class. */
 export interface EventNote {
   id: string
-  event_id: string
-  /** YYYY-MM-DD in the event timezone. */
+  event_id: string | null
+  lesson_id: string | null
+  /** YYYY-MM-DD (event timezone); empty for a lesson without a class date. */
   occurrence_date: string
   title: string
   /** Markdown. */
@@ -742,13 +743,19 @@ export interface EventNote {
   can_edit: boolean
 }
 
-export interface MeetingNotesEvent {
-  event_id: string
+export type NoteSubject = 'event' | 'lesson'
+
+/** A calendar event or a lesson that keeps meeting notes. */
+export interface MeetingNotesSubject {
+  subject: NoteSubject
+  /** Event or lesson id. */
+  id: string
   title: string
-  kind: CalendarEventKind
+  kind: CalendarEventKind | 'lesson'
   course_id: string
   course_title: string
-  starts_at: string
+  week_number: number | null
+  starts_at: string | null
   ends_at: string | null
   location: string
   timezone: string
@@ -760,7 +767,7 @@ export interface MeetingNotesEvent {
 }
 
 export interface EventNotes {
-  event: MeetingNotesEvent
+  subject: MeetingNotesSubject
   /** Dates a note can be written for, newest first. */
   occurrences: string[]
   notes: EventNote[]

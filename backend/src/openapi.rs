@@ -32,6 +32,7 @@ use crate::handlers::*;
         notifications::list, notifications::mark_read, notifications::mark_all_read,
         calendar::entries, calendar::create, calendar::update, calendar::skip_occurrence, calendar::delete,
         meeting_notes::list, meeting_notes::event_notes, meeting_notes::create, meeting_notes::update, meeting_notes::delete, meeting_notes::upload,
+        meeting_notes::lesson_notes, meeting_notes::create_lesson_note, meeting_notes::upload_lesson_file, meeting_notes::set_lesson_note_takers,
         attendance::get, attendance::mark, attendance::mine,
         progress::my_progress, progress::course_progress, progress::student_progress, progress::gradebook, progress::gradebook_csv,
         dashboard::dashboard, analytics::analytics, search::search,

@@ -175,13 +175,16 @@ export type EventInput = {
 
 export type EventNoteInput = { occurrence_date?: string; title?: string; body?: string; file_ids?: string[] }
 
+const notesBase = (subject: T.NoteSubject, id: string) => (subject === 'event' ? `/calendar/events/${id}/notes` : `/lessons/${id}/notes`)
+
 export const meetingNotesApi = {
-  list: (course_id?: string) => api.get<T.MeetingNotesEvent[]>('/meeting-notes', { course_id }),
-  event: (eventId: string) => api.get<T.EventNotes>(`/calendar/events/${eventId}/notes`),
-  create: (eventId: string, body: EventNoteInput) => api.post<T.EventNote>(`/calendar/events/${eventId}/notes`, body),
+  list: (course_id?: string) => api.get<T.MeetingNotesSubject[]>('/meeting-notes', { course_id }),
+  notes: (subject: T.NoteSubject, id: string) => api.get<T.EventNotes>(notesBase(subject, id)),
+  create: (subject: T.NoteSubject, id: string, body: EventNoteInput) => api.post<T.EventNote>(notesBase(subject, id), body),
   update: (id: string, body: EventNoteInput) => api.patch<T.EventNote>(`/event-notes/${id}`, body),
   remove: (id: string) => api.delete(`/event-notes/${id}`),
-  upload: (eventId: string, file: File) => api.upload<T.FileMeta>(`/calendar/events/${eventId}/notes/files`, file),
+  upload: (subject: T.NoteSubject, id: string, file: File) => api.upload<T.FileMeta>(`${notesBase(subject, id)}/files`, file),
+  setLessonNoteTakers: (lessonId: string, user_ids: string[]) => api.put<T.UserSummary[]>(`/lessons/${lessonId}/note-takers`, { user_ids }),
 }
 
 export const calendarApi = {

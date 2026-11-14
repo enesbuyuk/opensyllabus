@@ -54,16 +54,22 @@ async fn can_read(state: &AppState, user: &User, f: &FileRow) -> AppResult<bool>
             return Ok(true);
         }
     }
-    // Attachment of a meeting note on an event in a visible course.
-    let note_courses: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT e.course_id FROM event_note_files nf JOIN event_notes n ON n.id = nf.note_id
-         JOIN calendar_events e ON e.id = n.event_id WHERE nf.file_id = ?",
+    // Attachment of a meeting note on an event in a visible course, or on a lesson the user can open.
+    let notes: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT e.course_id, n.lesson_id FROM meeting_note_files nf JOIN meeting_notes n ON n.id = nf.note_id
+         LEFT JOIN calendar_events e ON e.id = n.event_id WHERE nf.file_id = ?",
     )
     .bind(&f.id)
     .fetch_all(&state.pool)
     .await?;
-    for cid in note_courses {
-        if access::course_for(&state.pool, user, &cid).await.is_ok() {
+    let today = state.today();
+    for (course_id, lesson_id) in notes {
+        let visible = match (course_id, lesson_id) {
+            (Some(cid), _) => access::course_for(&state.pool, user, &cid).await.is_ok(),
+            (None, Some(lid)) => access::lesson_for(&state.pool, user, &lid, &today).await.is_ok(),
+            _ => false,
+        };
+        if visible {
             return Ok(true);
         }
     }

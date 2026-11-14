@@ -37,7 +37,7 @@ async fn note_takers_write_notes_and_course_members_read_them() {
     let mut a = app.client();
     a.login("ada@example.com", "student-pass-1").await;
     let view = a.get(&notes_url).await.assert(StatusCode::OK);
-    assert_eq!(view.body["event"]["can_write"], true);
+    assert_eq!(view.body["subject"]["can_write"], true);
     assert_eq!(view.body["occurrences"], json!(["2026-01-16", "2026-01-09", "2026-01-02"]));
 
     // Ada uploads a file and writes a note for the second meeting.
@@ -57,7 +57,7 @@ async fn note_takers_write_notes_and_course_members_read_them() {
     let mut b = app.client();
     b.login("bob@example.com", "student-pass-1").await;
     let view = b.get(&notes_url).await.assert(StatusCode::OK);
-    assert_eq!(view.body["event"]["can_write"], false);
+    assert_eq!(view.body["subject"]["can_write"], false);
     assert_eq!(view.body["notes"][0]["can_edit"], false);
     b.get(&format!("/api/v1/files/{file_id}")).await.assert(StatusCode::OK);
     b.post(&notes_url, json!({ "occurrence_date": "2026-01-09", "body": "x" })).await.assert(StatusCode::FORBIDDEN);
@@ -88,4 +88,67 @@ async fn note_takers_write_notes_and_course_members_read_them() {
 
     let logs = admin.get("/api/v1/audit-logs/search?action=meeting_note").await.assert(StatusCode::OK);
     assert_eq!(logs.body["total"], 3);
+}
+
+#[tokio::test]
+async fn lessons_take_meeting_notes_too() {
+    let app = TestApp::new().await;
+    let mut admin = app.admin().await;
+    let (course_id, week_id, lessons) = published_course(&mut admin).await;
+    admin.patch(&format!("/api/v1/weeks/{week_id}"), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    admin.patch(&format!("/api/v1/lessons/{}", lessons[0]), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    let ada = create_student(&mut admin, "ada@example.com", &course_id).await;
+    create_student(&mut admin, "bob@example.com", &course_id).await;
+    admin.patch(&format!("/api/v1/courses/{course_id}"), json!({ "start_date": "2026-01-05" })).await.assert(StatusCode::OK);
+    admin
+        .put(
+            &format!("/api/v1/courses/{course_id}/schedule"),
+            json!({ "timezone": "Europe/Istanbul", "slots": [{ "day_number": 1, "weekday": 3, "start_time": "10:00", "location": "Lab" }] }),
+        )
+        .await
+        .assert(StatusCode::OK);
+    let lesson = admin.get(&format!("/api/v1/lessons/{}", lessons[0])).await.assert(StatusCode::OK);
+    assert_eq!(lesson.body["day_number"], 1);
+    let id = &lessons[0];
+    let notes_url = format!("/api/v1/lessons/{id}/notes");
+
+    // Not listed until someone can take notes.
+    assert!(admin.get("/api/v1/meeting-notes").await.body.as_array().unwrap().is_empty());
+    admin
+        .put(&format!("/api/v1/lessons/{id}/note-takers"), json!({ "user_ids": ["nobody"] }))
+        .await
+        .assert(StatusCode::UNPROCESSABLE_ENTITY);
+    let takers = admin.put(&format!("/api/v1/lessons/{id}/note-takers"), json!({ "user_ids": [ada] })).await.assert(StatusCode::OK);
+    assert_eq!(takers.body[0]["id"], ada.as_str());
+    let list = admin.get("/api/v1/meeting-notes").await.assert(StatusCode::OK);
+    assert_eq!(list.body[0]["subject"], "lesson");
+    assert_eq!(list.body[0]["week_number"], 1);
+    assert_eq!(list.body[0]["location"], "Lab");
+
+    let mut a = app.client();
+    a.login("ada@example.com", "student-pass-1").await;
+    a.put(&format!("/api/v1/lessons/{id}/note-takers"), json!({ "user_ids": [] })).await.assert(StatusCode::FORBIDDEN);
+    let view = a.get(&notes_url).await.assert(StatusCode::OK);
+    assert_eq!(view.body["subject"]["can_write"], true);
+    assert_eq!(view.body["occurrences"], json!(["2026-01-07"]), "the class date from the schedule");
+    let file = a.upload(&format!("{notes_url}/files"), "devre.txt", b"R1 = 220").await.assert(StatusCode::CREATED);
+    let file_id = file.body["id"].as_str().unwrap().to_string();
+    let note =
+        a.post(&notes_url, json!({ "title": "Ders notu", "body": "Ohm kanunu", "file_ids": [file_id] })).await.assert(StatusCode::CREATED);
+    assert_eq!(note.body["lesson_id"], id.as_str());
+    assert!(note.body["event_id"].is_null());
+    assert_eq!(note.body["occurrence_date"], "2026-01-07");
+
+    let mut b = app.client();
+    b.login("bob@example.com", "student-pass-1").await;
+    assert_eq!(b.get(&notes_url).await.assert(StatusCode::OK).body["notes"][0]["title"], "Ders notu");
+    b.get(&format!("/api/v1/files/{file_id}")).await.assert(StatusCode::OK);
+    b.post(&notes_url, json!({ "body": "x" })).await.assert(StatusCode::FORBIDDEN);
+
+    // An unpublished lesson's notes are hidden from students, files included.
+    admin.patch(&format!("/api/v1/lessons/{id}"), json!({ "status": "draft" })).await.assert(StatusCode::OK);
+    b.get(&notes_url).await.assert(StatusCode::NOT_FOUND);
+    b.get(&format!("/api/v1/files/{file_id}")).await.assert(StatusCode::NOT_FOUND);
+    assert!(b.get("/api/v1/meeting-notes").await.body.as_array().unwrap().is_empty());
+    assert_eq!(admin.get("/api/v1/meeting-notes").await.body[0]["note_count"], 1);
 }

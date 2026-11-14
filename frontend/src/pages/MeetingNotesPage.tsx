@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, MapPin, NotebookPen, Pencil, Plus, Repeat, Trash2, Users } from 'lucide-react'
+import { BookOpen, CalendarDays, MapPin, NotebookPen, Pencil, Plus, Repeat, Trash2, Users } from 'lucide-react'
 import * as React from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { meetingNotesApi } from '@/api/endpoints'
 import { AttachmentList, FileDropzone } from '@/components/files'
@@ -20,19 +20,28 @@ import { useBreadcrumbs } from '@/lib/breadcrumbs'
 import { errorMessage } from '@/lib/errors'
 import { describeRecurrence } from '@/lib/labels'
 import { cn, formatDateTime, formatPlainDate, formatTime, relativeTime, todayIn } from '@/lib/utils'
-import type { EventNote, EventNotes, FileMeta, MeetingNotesEvent } from '@/types/api'
+import type { EventNote, EventNotes, FileMeta, MeetingNotesSubject, NoteSubject } from '@/types/api'
 
-function schedule(e: MeetingNotesEvent, tz: string) {
-  return e.recurrence ? `${describeRecurrence(e.recurrence)} · ${formatTime(e.starts_at, e.timezone)}` : formatDateTime(e.starts_at, tz)
+function schedule(e: MeetingNotesSubject, tz: string) {
+  if (e.subject === 'lesson') return [`Week ${e.week_number}`, e.starts_at && formatDateTime(e.starts_at, tz)].filter(Boolean).join(' · ')
+  if (e.recurrence && e.starts_at) return `${describeRecurrence(e.recurrence)} · ${formatTime(e.starts_at, e.timezone)}`
+  return formatDateTime(e.starts_at, tz)
 }
+
+/** Heading for a group of notes; a lesson without a class date has an empty date. */
+function meetingLabel(date: string, opts: Intl.DateTimeFormatOptions = { weekday: 'long' }) {
+  return date ? formatPlainDate(date, opts) : 'Class session'
+}
+
+const keyOf = (s: { subject: NoteSubject; id: string }) => `${s.subject}:${s.id}`
 
 /** Writes a new note or edits an existing one. */
 function NoteEditor({ data, note, onDone }: { data: EventNotes; note?: EventNote; onDone: () => void }) {
   const qc = useQueryClient()
   const { timezone } = useAuth()
-  const eventId = data.event.event_id
+  const { subject, id } = data.subject
   // Default to the latest meeting that has started.
-  const today = todayIn(data.event.timezone || timezone)
+  const today = todayIn(data.subject.timezone || timezone)
   const [date, setDate] = React.useState(note?.occurrence_date ?? data.occurrences.find((d) => d <= today) ?? data.occurrences.at(-1) ?? '')
   const [title, setTitle] = React.useState(note?.title ?? '')
   const [body, setBody] = React.useState(note?.body ?? '')
@@ -45,7 +54,7 @@ function NoteEditor({ data, note, onDone }: { data: EventNotes; note?: EventNote
     setUploading(true)
     try {
       for (const f of list) {
-        const meta = await meetingNotesApi.upload(eventId, f)
+        const meta = await meetingNotesApi.upload(subject, id, f)
         setFiles((cur) => [...cur, meta])
       }
     } catch (e) {
@@ -57,7 +66,7 @@ function NoteEditor({ data, note, onDone }: { data: EventNotes; note?: EventNote
   const save = useMutation({
     mutationFn: () => {
       const body_ = { occurrence_date: date, title, body, file_ids: files.map((f) => f.id) }
-      return note ? meetingNotesApi.update(note.id, body_) : meetingNotesApi.create(eventId, body_)
+      return note ? meetingNotesApi.update(note.id, body_) : meetingNotesApi.create(subject, id, body_)
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['meeting-notes'] })
@@ -73,18 +82,20 @@ function NoteEditor({ data, note, onDone }: { data: EventNotes; note?: EventNote
         <CardTitle>{note ? 'Edit note' : 'New meeting note'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-[14rem_1fr]">
-          <div className="space-y-1.5">
-            <Label htmlFor="mn-date">Meeting</Label>
-            <NativeSelect id="mn-date" value={date} onChange={(e) => setDate(e.target.value)}>
-              {dates.map((d) => (
-                <option key={d} value={d}>
-                  {formatPlainDate(d, { weekday: 'short' })}
-                  {d > today ? ' (upcoming)' : ''}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
+        <div className={cn('grid gap-4', subject === 'event' && 'sm:grid-cols-[14rem_1fr]')}>
+          {subject === 'event' && (
+            <div className="space-y-1.5">
+              <Label htmlFor="mn-date">Meeting</Label>
+              <NativeSelect id="mn-date" value={date} onChange={(e) => setDate(e.target.value)}>
+                {dates.map((d) => (
+                  <option key={d} value={d}>
+                    {formatPlainDate(d, { weekday: 'short' })}
+                    {d > today ? ' (upcoming)' : ''}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="mn-title">Title</Label>
             <Input id="mn-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Agenda and decisions" />
@@ -104,7 +115,7 @@ function NoteEditor({ data, note, onDone }: { data: EventNotes; note?: EventNote
         <Button variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button onClick={() => save.mutate()} loading={save.isPending} disabled={uploading || !date || (!title.trim() && !body.trim())}>
+        <Button onClick={() => save.mutate()} loading={save.isPending} disabled={uploading || (subject === 'event' && !date) || (!title.trim() && !body.trim())}>
           Save note
         </Button>
       </CardFooter>
@@ -146,10 +157,10 @@ function NoteCard({ note, onEdit, onDelete }: { note: EventNote; onEdit: () => v
   )
 }
 
-function EventNotesView({ eventId }: { eventId: string }) {
+function SubjectNotesView({ subject, id }: { subject: NoteSubject; id: string }) {
   const { timezone } = useAuth()
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['meeting-notes', 'event', eventId], queryFn: () => meetingNotesApi.event(eventId) })
+  const q = useQuery({ queryKey: ['meeting-notes', subject, id], queryFn: () => meetingNotesApi.notes(subject, id) })
   const [editing, setEditing] = React.useState<EventNote | 'new' | null>(null)
   const [deleting, setDeleting] = React.useState<EventNote | null>(null)
   const [meeting, setMeeting] = React.useState('')
@@ -165,7 +176,7 @@ function EventNotesView({ eventId }: { eventId: string }) {
 
   if (q.isLoading) return <PageSkeleton rows={1} />
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
-  const { event, notes } = q.data
+  const { subject: event, notes } = q.data
   const dates = [...new Set(notes.map((n) => n.occurrence_date))]
   const shown = meeting ? dates.filter((d) => d === meeting) : dates
 
@@ -179,9 +190,14 @@ function EventNotesView({ eventId }: { eventId: string }) {
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
                 <span>{event.course_title}</span>
                 <span className="flex items-center gap-1.5">
-                  {event.recurrence ? <Repeat className="size-3.5" /> : <CalendarDays className="size-3.5" />}
+                  {event.subject === 'lesson' ? <BookOpen className="size-3.5" /> : event.recurrence ? <Repeat className="size-3.5" /> : <CalendarDays className="size-3.5" />}
                   {schedule(event, timezone)}
                 </span>
+                {event.subject === 'lesson' && (
+                  <Link to={`/lessons/${event.id}`} className="text-primary hover:underline">
+                    Open lesson
+                  </Link>
+                )}
                 {event.location && (
                   <span className="flex items-center gap-1.5">
                     <MapPin className="size-3.5" /> {event.location}
@@ -218,7 +234,7 @@ function EventNotesView({ eventId }: { eventId: string }) {
           <EmptyState
             icon={NotebookPen}
             title="No notes yet"
-            description={event.can_write ? 'Add the first note for a meeting of this event.' : 'Notes appear here once a note taker adds them.'}
+            description={event.can_write ? `Add the first note for ${event.subject === 'lesson' ? 'this lesson' : 'a meeting of this event'}.` : 'Notes appear here once a note taker adds them.'}
           />
         )
       ) : (
@@ -228,16 +244,16 @@ function EventNotesView({ eventId }: { eventId: string }) {
               <option value="">All meetings ({dates.length})</option>
               {dates.map((d) => (
                 <option key={d} value={d}>
-                  {formatPlainDate(d, { weekday: 'short' })}
+                  {meetingLabel(d, { weekday: 'short' })}
                 </option>
               ))}
             </NativeSelect>
           )}
           {shown.map((d) => (
-            <section key={d} className="space-y-3" aria-label={formatPlainDate(d)}>
+            <section key={d} className="space-y-3" aria-label={meetingLabel(d)}>
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <CalendarDays className="size-4 text-primary" />
-                {formatPlainDate(d, { weekday: 'long' })}
+                {meetingLabel(d)}
               </h3>
               {notes
                 .filter((n) => n.occurrence_date === d)
@@ -272,14 +288,19 @@ export function MeetingNotesPage() {
   const courseId = params.get('course') ?? ''
   const q = useQuery({ queryKey: ['meeting-notes', 'list', courseId], queryFn: () => meetingNotesApi.list(courseId || undefined) })
   const events = q.data ?? []
-  const selected = events.find((e) => e.event_id === params.get('event'))?.event_id ?? events[0]?.event_id
+  // ?event=<id> or ?lesson=<id> (links from the calendar and the lesson editor).
+  const wanted = params.get('event') ? `event:${params.get('event')}` : params.get('lesson') ? `lesson:${params.get('lesson')}` : ''
+  const selected = events.find((e) => keyOf(e) === wanted) ?? events[0]
   const set = (k: string, v: string) =>
     setParams(
       (p) => {
         const next = new URLSearchParams(p)
+        if (k === 'course' || k === 'event' || k === 'lesson') {
+          next.delete('event')
+          next.delete('lesson')
+        }
         if (v) next.set(k, v)
         else next.delete(k)
-        if (k === 'course') next.delete('event')
         return next
       },
       { replace: true },
@@ -289,7 +310,7 @@ export function MeetingNotesPage() {
     <>
       <PageHeader
         title="Meeting Notes"
-        description="Notes and files from your meetings, grouped by date. Note takers are chosen per event in the calendar."
+        description="Notes and files from your meetings and lessons, grouped by date. Note takers are chosen per event in the calendar and per lesson in the lesson editor."
         actions={
           (courses.data?.length ?? 0) > 1 && (
             <NativeSelect value={courseId} onChange={(e) => set('course', e.target.value)} className="w-full sm:w-64" aria-label="Course">
@@ -311,23 +332,26 @@ export function MeetingNotesPage() {
         <EmptyState
           icon={NotebookPen}
           title="No meeting notes"
-          description="Open an event in the calendar and pick who can write notes under Meeting notes. It then shows up here."
+          description="Pick who can write notes under Meeting notes: in the calendar for an event, or in the lesson editor for a lesson. It then shows up here."
         />
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[18rem_1fr]">
-          <nav className="space-y-1.5 lg:sticky lg:top-4" aria-label="Events">
+          <nav className="space-y-1.5 lg:sticky lg:top-4" aria-label="Events and lessons">
             {events.map((e) => (
               <button
-                key={e.event_id}
+                key={keyOf(e)}
                 type="button"
-                onClick={() => set('event', e.event_id)}
-                aria-current={e.event_id === selected ? 'true' : undefined}
+                onClick={() => set(e.subject, e.id)}
+                aria-current={selected && keyOf(e) === keyOf(selected) ? 'true' : undefined}
                 className={cn(
                   'w-full rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-accent',
-                  e.event_id === selected ? 'border-primary bg-primary/5' : 'bg-card',
+                  selected && keyOf(e) === keyOf(selected) ? 'border-primary bg-primary/5' : 'bg-card',
                 )}
               >
-                <div className="truncate text-sm font-medium">{e.title}</div>
+                <div className="flex items-center gap-1.5">
+                  {e.subject === 'lesson' && <BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-label="Lesson" />}
+                  <span className="truncate text-sm font-medium">{e.title}</span>
+                </div>
                 <div className="truncate text-xs text-muted-foreground">{schedule(e, timezone)}</div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">{e.course_title}</span>
@@ -338,7 +362,7 @@ export function MeetingNotesPage() {
               </button>
             ))}
           </nav>
-          {selected && <EventNotesView key={selected} eventId={selected} />}
+          {selected && <SubjectNotesView key={keyOf(selected)} subject={selected.subject} id={selected.id} />}
         </div>
       )}
     </>

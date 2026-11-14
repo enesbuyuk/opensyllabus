@@ -235,7 +235,7 @@ pub async fn delete_if_orphaned(state: &AppState, file_id: &str) -> AppResult<()
         "SELECT (SELECT COUNT(*) FROM submission_attachments WHERE file_id = ?1)
               + (SELECT COUNT(*) FROM resources WHERE file_id = ?1)
               + (SELECT COUNT(*) FROM courses WHERE cover_file_id = ?1)
-              + (SELECT COUNT(*) FROM event_note_files WHERE file_id = ?1)
+              + (SELECT COUNT(*) FROM meeting_note_files WHERE file_id = ?1)
               + (SELECT COUNT(*) FROM submission_revisions WHERE attachments LIKE '%' || ?1 || '%')",
     )
     .bind(file_id)
