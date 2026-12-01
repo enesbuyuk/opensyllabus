@@ -111,3 +111,86 @@ async fn group_leader_submits_and_members_share_the_grade() {
     m.get(&format!("/api/v1/assignments/{aid}/submission")).await.assert(StatusCode::OK);
     assert_eq!(l.get(&format!("/api/v1/assignments/{aid}/submission")).await.body["status"], "not_started");
 }
+
+#[tokio::test]
+async fn saving_a_group_names_every_student_who_submitted_alone() {
+    let app = TestApp::new().await;
+    let mut admin = app.admin().await;
+    let (course_id, week_id, _) = published_course(&mut admin).await;
+    admin.patch(&format!("/api/v1/weeks/{week_id}"), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    let lead = create_student(&mut admin, "lead@example.com", &course_id).await;
+    let anna = create_student(&mut admin, "anna@example.com", &course_id).await;
+    let ben = create_student(&mut admin, "ben@example.com", &course_id).await;
+    let aid = admin
+        .post("/api/v1/assignments", json!({ "course_id": course_id, "title": "Report", "kind": "written", "status": "published" }))
+        .await
+        .assert(StatusCode::CREATED)
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Students hand in on their own before the assignment is switched to groups.
+    for email in ["lead@example.com", "anna@example.com", "ben@example.com"] {
+        let mut c = app.client();
+        c.login(email, "student-pass-1").await;
+        let body = if email == "lead@example.com" { "Lead work" } else { "Own work" };
+        c.put(&format!("/api/v1/assignments/{aid}/submission"), json!({ "body_md": body })).await.assert(StatusCode::OK);
+        c.post(&format!("/api/v1/assignments/{aid}/submissions"), json!({})).await.assert(StatusCode::OK);
+    }
+    admin.patch(&format!("/api/v1/assignments/{aid}"), json!({ "is_group": true })).await.assert(StatusCode::OK);
+
+    let res = admin
+        .post(&format!("/api/v1/assignments/{aid}/groups"), json!({ "name": "Group 1", "leader_id": lead, "member_ids": [ben, anna] }))
+        .await
+        .assert(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(res.body["error"]["fields"]["individual_submissions"], "anna, ben have already submitted this assignment on their own");
+
+    // Confirming the replacement gives them a copy of the leader's work instead.
+    admin
+        .post(
+            &format!("/api/v1/assignments/{aid}/groups"),
+            json!({ "name": "Group 1", "leader_id": lead, "member_ids": [ben, anna], "replace_individual_submissions": true }),
+        )
+        .await
+        .assert(StatusCode::CREATED);
+    let queue = admin.get(&format!("/api/v1/submissions?assignment_id={aid}")).await.assert(StatusCode::OK);
+    assert_eq!(queue.body.as_array().unwrap().len(), 1);
+    let canon = queue.body[0]["id"].clone();
+    let mut a = app.client();
+    a.login("anna@example.com", "student-pass-1").await;
+    let theirs = a.get(&format!("/api/v1/assignments/{aid}/submission")).await.assert(StatusCode::OK);
+    assert_eq!(theirs.body["mirror_of"], canon);
+    assert_eq!(theirs.body["revisions"][0]["body_md"], "Lead work");
+}
+
+#[tokio::test]
+async fn replaced_work_is_removed_even_if_the_leader_has_not_started() {
+    let app = TestApp::new().await;
+    let mut admin = app.admin().await;
+    let (course_id, week_id, _) = published_course(&mut admin).await;
+    admin.patch(&format!("/api/v1/weeks/{week_id}"), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    let lead = create_student(&mut admin, "lead@example.com", &course_id).await;
+    let mate = create_student(&mut admin, "mate@example.com", &course_id).await;
+    let aid = admin
+        .post("/api/v1/assignments", json!({ "course_id": course_id, "title": "Report", "kind": "written", "status": "published" }))
+        .await
+        .assert(StatusCode::CREATED)
+        .body["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut m = app.client();
+    m.login("mate@example.com", "student-pass-1").await;
+    m.put(&format!("/api/v1/assignments/{aid}/submission"), json!({ "body_md": "Mine" })).await.assert(StatusCode::OK);
+    m.post(&format!("/api/v1/assignments/{aid}/submissions"), json!({})).await.assert(StatusCode::OK);
+    admin.patch(&format!("/api/v1/assignments/{aid}"), json!({ "is_group": true })).await.assert(StatusCode::OK);
+    admin
+        .post(
+            &format!("/api/v1/assignments/{aid}/groups"),
+            json!({ "name": "Group 1", "leader_id": lead, "member_ids": [mate], "replace_individual_submissions": true }),
+        )
+        .await
+        .assert(StatusCode::CREATED);
+    assert_eq!(m.get(&format!("/api/v1/assignments/{aid}/submission")).await.body["status"], "not_started");
+    assert!(admin.get(&format!("/api/v1/submissions?assignment_id={aid}")).await.body.as_array().unwrap().is_empty());
+}

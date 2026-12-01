@@ -303,8 +303,9 @@ pub async fn sync(pool: &SqlitePool, group_id: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Creates (`group_id` = None) or replaces a group. Returns the group id.
-pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, input: GroupInput) -> AppResult<String> {
+/// Creates (`group_id` = None) or replaces a group. Returns the group id and the names of the
+/// students whose own submissions were replaced.
+pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, input: GroupInput) -> AppResult<(String, Vec<String>)> {
     if !a.is_group {
         return Err(AppError::bad_request("Turn on group submission for this assignment first"));
     }
@@ -352,6 +353,8 @@ pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, inp
         None => None,
     };
 
+    // Collected so the instructor sees every conflicting student at once.
+    let mut submitted_alone: Vec<(String, String)> = Vec::new(); // (name, id)
     for id in &ids {
         let student: Option<String> = sqlx::query_scalar(
             "SELECT u.name FROM course_enrollments e JOIN users u ON u.id = e.user_id WHERE e.course_id = ? AND e.user_id = ? AND u.role = 'student'",
@@ -385,8 +388,18 @@ pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, inp
                 .await?;
         let becomes_canonical = *id == input.leader_id && old_canon.is_none();
         if own_attempts.unwrap_or(0) > 0 && old_leader.as_ref() != Some(id) && !becomes_canonical {
-            return Err(AppError::field("member_ids", &format!("{student} has already submitted this assignment on their own")));
+            submitted_alone.push((student, id.clone()));
         }
+    }
+    submitted_alone.sort();
+    let (replaced, replaced_ids): (Vec<String>, Vec<String>) = submitted_alone.into_iter().unzip();
+    if !replaced.is_empty() && !input.replace_individual_submissions {
+        let verb = if replaced.len() == 1 { "has" } else { "have" };
+        // Its own field name tells the client that confirming a replacement resolves this.
+        return Err(AppError::field(
+            "individual_submissions",
+            &format!("{} {verb} already submitted this assignment on their own", replaced.join(", ")),
+        ));
     }
 
     let gid = group_id.map(str::to_string).unwrap_or_else(new_id);
@@ -425,6 +438,11 @@ pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, inp
             .execute(&mut *tx)
             .await?;
     }
+    // Explicit here because `sync` leaves them alone until the leader has a submission. Revisions,
+    // attachments, feedback and grades go with them.
+    for id in &replaced_ids {
+        sqlx::query("DELETE FROM submissions WHERE assignment_id = ? AND student_id = ?").bind(&a.id).bind(id).execute(&mut *tx).await?;
+    }
     // A new leader takes over the group's submission; their own copy (if any) is replaced by it.
     if let (Some(old), Some(canon)) = (&old_leader, &old_canon) {
         if *old != input.leader_id {
@@ -438,7 +456,7 @@ pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, inp
     }
     tx.commit().await?;
     sync(pool, &gid).await?;
-    Ok(gid)
+    Ok((gid, replaced))
 }
 
 /// Deletes a group. The leader keeps the submission; the members' copies are removed.

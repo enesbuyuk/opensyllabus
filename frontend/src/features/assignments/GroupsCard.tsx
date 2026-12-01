@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Crown, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import * as React from 'react'
 import { toast } from 'sonner'
+import { ApiError } from '@/api/client'
 import { assignmentsApi, coursesApi } from '@/api/endpoints'
 import { Field } from '@/components/form'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
@@ -33,11 +34,16 @@ function GroupDialog({
   const [name, setName] = React.useState('')
   const [members, setMembers] = React.useState<string[]>([])
   const [leader, setLeader] = React.useState('')
+  const [errors, setErrors] = React.useState<Record<string, string>>({})
+  // Server message naming the students whose own work a confirmed save would delete.
+  const [replacing, setReplacing] = React.useState<string | null>(null)
   React.useEffect(() => {
     if (open) {
       setName(group?.name ?? `Group ${groups.length + 1}`)
       setMembers(group?.members.map((m) => m.student_id) ?? [])
       setLeader(group?.leader_id ?? '')
+      setErrors({})
+      setReplacing(null)
     }
   }, [open, group, groups.length])
 
@@ -48,17 +54,28 @@ function GroupDialog({
   const effectiveLeader = members.includes(leader) ? leader : (chosen[0]?.user_id ?? '')
 
   const save = useMutation({
-    mutationFn: () => {
-      const body = { name, leader_id: effectiveLeader, member_ids: members }
+    mutationFn: (replace: boolean) => {
+      setErrors({})
+      const body = { name, leader_id: effectiveLeader, member_ids: members, replace_individual_submissions: replace }
       return group ? assignmentsApi.updateGroup(assignment.id, group.id, body) : assignmentsApi.createGroup(assignment.id, body)
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['assignment-groups', assignment.id] })
       qc.invalidateQueries({ queryKey: ['assignment-submissions', assignment.id] })
       toast.success('Group saved')
+      setReplacing(null)
       onOpenChange(false)
     },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => {
+      const fields = e instanceof ApiError ? e.fields : {}
+      setErrors(fields)
+      if (fields.individual_submissions) {
+        setReplacing(fields.individual_submissions)
+        return
+      }
+      setReplacing(null)
+      toast.error(Object.values(fields).join('. ') || errorMessage(e))
+    },
   })
 
   return (
@@ -67,10 +84,10 @@ function GroupDialog({
         <DialogHeader>
           <DialogTitle>{group ? 'Edit group' : 'New group'}</DialogTitle>
         </DialogHeader>
-        <Field label="Name" htmlFor="g-name" required>
+        <Field label="Name" htmlFor="g-name" required error={errors.name}>
           <Input id="g-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Members" hint={taken.size ? 'Students already in another group are not listed.' : undefined}>
+        <Field label="Members" error={errors.member_ids ?? errors.individual_submissions} hint={taken.size ? 'Students already in another group are not listed.' : undefined}>
           <div className="max-h-64 space-y-0.5 overflow-y-auto rounded-md border p-1">
             {available.length === 0 ? (
               <p className="px-2 py-1.5 text-sm text-muted-foreground">Every enrolled student is already in a group.</p>
@@ -100,11 +117,21 @@ function GroupDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !effectiveLeader}>
+          <Button onClick={() => save.mutate(false)} loading={save.isPending} disabled={!name.trim() || !effectiveLeader}>
             Save group
           </Button>
         </DialogFooter>
       </DialogContent>
+      <ConfirmDialog
+        open={!!replacing}
+        onOpenChange={(o) => !o && setReplacing(null)}
+        title="Delete individual submissions?"
+        description={`${replacing}. Saving this group permanently deletes that work, including files, feedback and grades, and replaces it with the group leader's submission. If the leader has not submitted yet, they will have nothing until the leader does. This cannot be undone.`}
+        destructive
+        confirmLabel="Delete and save group"
+        loading={save.isPending}
+        onConfirm={() => save.mutate(true)}
+      />
     </Dialog>
   )
 }

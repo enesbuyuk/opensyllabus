@@ -29,6 +29,10 @@ pub struct GroupInput {
     pub leader_id: String,
     /// The leader is always a member, whether listed here or not.
     pub member_ids: Vec<String>,
+    /// Permanently delete the own submissions of members who already submitted alone, so they can
+    /// join the group. Without it such members are rejected.
+    #[serde(default)]
+    pub replace_individual_submissions: bool,
 }
 
 #[derive(Deserialize, ToSchema)]

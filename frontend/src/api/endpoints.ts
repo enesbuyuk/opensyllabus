@@ -114,7 +114,7 @@ export const assignmentsApi = {
     api.put<T.GroupInfo>(`/assignments/${id}/groups/${groupId}/members/${studentId}/override`, { score }),
 }
 
-export type GroupInput = { name: string; leader_id: string; member_ids: string[] }
+export type GroupInput = { name: string; leader_id: string; member_ids: string[]; replace_individual_submissions?: boolean }
 
 export const submissionsApi = {
   list: (q?: { course_id?: string; week_id?: string; assignment_id?: string; student_id?: string; status?: string }) =>

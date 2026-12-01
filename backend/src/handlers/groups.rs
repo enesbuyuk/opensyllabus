@@ -31,14 +31,14 @@ pub async fn create(
 ) -> AppResult<Response> {
     let (a, _) = access::assignment_for(&state.pool, &admin, &id, &now(), &state.today()).await?;
     let name = req.name.trim().to_string();
-    let gid = svc::save(&state.pool, &a, None, req).await?;
+    let (gid, replaced) = svc::save(&state.pool, &a, None, req).await?;
     audit::log(
         &state.pool,
         Some(&admin.id),
         "group.create",
         "assignment",
         Some(&a.id),
-        serde_json::json!({ "group": name }),
+        serde_json::json!({ "group": name, "replaced_submissions": replaced }),
         ip.0.as_deref(),
     )
     .await;
@@ -56,14 +56,14 @@ pub async fn update(
 ) -> AppResult<Response> {
     let (a, _) = access::assignment_for(&state.pool, &admin, &id, &now(), &state.today()).await?;
     let name = req.name.trim().to_string();
-    svc::save(&state.pool, &a, Some(&group_id), req).await?;
+    let (_, replaced) = svc::save(&state.pool, &a, Some(&group_id), req).await?;
     audit::log(
         &state.pool,
         Some(&admin.id),
         "group.update",
         "assignment",
         Some(&a.id),
-        serde_json::json!({ "group": name }),
+        serde_json::json!({ "group": name, "replaced_submissions": replaced }),
         ip.0.as_deref(),
     )
     .await;
