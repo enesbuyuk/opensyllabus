@@ -137,6 +137,7 @@ export type ResourceInput = Partial<Pick<T.Resource, 'title' | 'description' | '
 export const resourcesApi = {
   list: (q?: { course_id?: string; module_id?: string; week_id?: string; lesson_id?: string; kind?: string; q?: string; sort?: string }) =>
     api.get<T.Resource[]>('/resources', q),
+  get: (id: string) => api.get<T.Resource>(`/resources/${id}`),
   create: (body: ResourceInput) => api.post<T.Resource>('/resources', body),
   update: (id: string, body: ResourceInput) => api.patch<T.Resource>(`/resources/${id}`, body),
   remove: (id: string) => api.delete(`/resources/${id}`),

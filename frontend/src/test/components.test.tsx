@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router'
 import { Markdown } from '@/components/markdown'
+import { ResourceList } from '@/components/resource-list'
 import { AssignmentStateBadge } from '@/components/status'
 import { LabReportForm } from '@/features/assignments/LabReportForm'
 import { SubmissionContent } from '@/features/assignments/SubmissionContent'
@@ -11,7 +12,7 @@ import { emptyLabReport } from '@/lib/labels'
 import { ScheduleEditor } from '@/features/courses/ScheduleEditor'
 import { CalendarPage } from '@/pages/CalendarPage'
 import { LoginPage } from '@/pages/LoginPage'
-import type { CourseListItem } from '@/types/api'
+import type { CourseListItem, Resource } from '@/types/api'
 
 function wrap(ui: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -36,6 +37,16 @@ describe('Markdown', () => {
     const a = screen.getByRole('link', { name: 'docs' })
     expect(a).toHaveAttribute('target', '_blank')
     expect(a.getAttribute('rel')).toContain('noopener')
+  })
+})
+
+describe('Resource sharing', () => {
+  it('copies a direct link to the resource', async () => {
+    const user = userEvent.setup()
+    const resource = { id: 'res-1', title: 'Datasheet', kind: 'link', url: 'https://example.com', visibility: 'students', content_md: '' } as Resource
+    render(<ResourceList resources={[resource]} />)
+    await user.click(screen.getByRole('button', { name: 'Copy link to Datasheet' }))
+    expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/resources/res-1`)
   })
 })
 

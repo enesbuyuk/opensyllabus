@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { BookText, Code2, Download, ExternalLink, Eye, FileText, FlaskConical, Image, Link2, PlayCircle, ScrollText } from 'lucide-react'
+import { BookText, Check, Code2, Download, ExternalLink, Eye, FileText, FlaskConical, Image, Link2, PlayCircle, ScrollText, Share2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { fileUrl } from '@/api/client'
 import { RESOURCE_KIND_LABELS } from '@/lib/labels'
 import { formatBytes } from '@/lib/utils'
@@ -26,12 +27,35 @@ export function asFileMeta(r: Resource): FileMeta | null {
   return { id: r.file_id, original_name: r.file_name ?? r.title, content_type: r.file_type ?? 'application/octet-stream', size_bytes: r.file_size ?? 0, created_at: r.created_at }
 }
 
-/** Actions to open a resource: preview, download, external link or note viewer. */
-export function ResourceActions({ r, onPreview, onRead }: { r: Resource; onPreview: (f: FileMeta) => void; onRead: (r: Resource) => void }) {
+/** Copies the resource's page address so it can be pasted into a chat. Opening it still requires signing in. */
+function ShareButton({ r }: { r: Resource }) {
+  const [copied, setCopied] = React.useState(false)
+  const share = async () => {
+    const link = `${window.location.origin}/resources/${r.id}`
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+      toast.success('Link copied', {
+        description: r.visibility === 'instructor' ? 'This resource is instructor only: students cannot open it.' : 'Students of this course can open it after signing in.',
+      })
+    } catch {
+      toast.error('Copy failed. Copy the link manually', { description: link, duration: 15_000 })
+    }
+  }
+  return (
+    <Button variant="ghost" size="icon-sm" onClick={share} aria-label={`Copy link to ${r.title}`} title="Copy link">
+      {copied ? <Check /> : <Share2 />}
+    </Button>
+  )
+}
+
+/** Actions to open and share a resource: note viewer, preview, download, external link, copy link. */
+export function ResourceActions({ r, onPreview, onRead }: { r: Resource; onPreview: (f: FileMeta) => void; onRead?: (r: Resource) => void }) {
   const file = asFileMeta(r)
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {r.content_md && (
+      {r.content_md && onRead && (
         <Button variant="ghost" size="sm" onClick={() => onRead(r)}>
           <BookText /> Read
         </Button>
@@ -55,6 +79,7 @@ export function ResourceActions({ r, onPreview, onRead }: { r: Resource; onPrevi
           </a>
         </Button>
       )}
+      <ShareButton r={r} />
     </div>
   )
 }
