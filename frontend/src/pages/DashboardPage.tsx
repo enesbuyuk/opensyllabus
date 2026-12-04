@@ -93,6 +93,9 @@ function NextClass() {
       timezone={timezone}
       title={`${live ? 'Class now' : 'Next class'}: ${next.title}`}
       lessonLink={next.link ?? undefined}
+      location={next.location}
+      note={next.class_session ? next.description : undefined}
+      rescheduled={next.class_session?.rescheduled}
     />
   )
 }

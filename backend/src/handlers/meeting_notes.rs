@@ -135,23 +135,15 @@ async fn visible_lesson(state: &AppState, user: &User, id: &str) -> AppResult<Su
     let sched = load_schedule(state, &course.id).await?;
     let slot = sched.slots.iter().find(|s| s.day_number == lesson.day_number);
     let start = course.start_date.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
-    let date = match (start, slot) {
-        (Some(s), Some(slot)) => Some(schedule::class_date(s, week.week_number, slot.weekday as u32)),
-        _ => None,
-    };
     let tz: chrono_tz::Tz = sched.timezone.parse().unwrap_or(chrono_tz::UTC);
-    let times = match (date, slot.and_then(|s| schedule::parse_time(&s.start_time))) {
-        (Some(d), Some(t)) => {
-            Some(schedule::class_times(d, t, slot.and_then(|s| s.end_time.as_deref()).and_then(schedule::parse_time), tz))
-        }
-        _ => None,
-    };
+    let changes = schedule::overrides(&state.pool, &course.id).await?;
+    let class = slot.map(|slot| schedule::class(start, week.week_number, slot, changes.get(&(week.week_number, lesson.day_number)), tz));
     Ok(Subject::Lesson(Box::new(LessonSubject {
-        location: slot.map(|s| s.location.clone()).unwrap_or_default(),
+        location: class.as_ref().map(|c| c.location.clone()).unwrap_or_default(),
         timezone: sched.timezone.clone(),
-        date: date.map(|d| d.format("%Y-%m-%d").to_string()),
-        starts_at: times.map(|(s, _)| fmt_ts(s)),
-        ends_at: times.and_then(|(_, e)| e.map(fmt_ts)),
+        date: class.as_ref().and_then(|c| c.date).map(|d| d.format("%Y-%m-%d").to_string()),
+        starts_at: class.as_ref().and_then(|c| c.starts).map(fmt_ts),
+        ends_at: class.as_ref().and_then(|c| c.ends).map(fmt_ts),
         lesson,
         week,
         course,

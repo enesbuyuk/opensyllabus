@@ -660,24 +660,25 @@ pub async fn get_lesson(State(state): State<AppState>, user: AuthUser, Path(id):
     // the course start date and the slot of the lesson's course day.
     let sched = super::courses::load_schedule(&state, &course.id).await?;
     let slot = sched.slots.iter().find(|s| s.day_number == lesson.day_number);
-    let class_meeting_url = lesson.meeting_url.clone().or_else(|| slot.and_then(|s| s.meeting_url.clone()));
-    let class_times = (|| {
-        let slot = slot?;
-        let start = chrono::NaiveDate::parse_from_str(course.start_date.as_deref()?, "%Y-%m-%d").ok()?;
+    let changes = schedule::overrides(&state.pool, &course.id).await?;
+    let class = slot.map(|slot| {
+        let start = course.start_date.as_deref().and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
         let tz: chrono_tz::Tz = sched.timezone.parse().unwrap_or(chrono_tz::UTC);
-        let date = schedule::class_date(start, week.week_number, slot.weekday as u32);
-        Some(schedule::class_times(
-            date,
-            schedule::parse_time(&slot.start_time)?,
-            slot.end_time.as_deref().and_then(schedule::parse_time),
-            tz,
-        ))
-    })();
+        schedule::class(start, week.week_number, slot, changes.get(&(week.week_number, lesson.day_number)), tz)
+    });
+    let class_meeting_url = class
+        .as_ref()
+        .and_then(|c| c.meeting_url.clone())
+        .or_else(|| lesson.meeting_url.clone())
+        .or_else(|| slot.and_then(|s| s.meeting_url.clone()));
 
     Ok(json(LessonDetail {
         class_meeting_url,
-        class_starts_at: class_times.map(|(s, _)| fmt_ts(s)),
-        class_ends_at: class_times.and_then(|(_, e)| e).map(fmt_ts),
+        class_starts_at: class.as_ref().and_then(|c| c.starts).map(fmt_ts),
+        class_ends_at: class.as_ref().and_then(|c| c.ends).map(fmt_ts),
+        class_location: class.as_ref().map(|c| c.location.clone()).unwrap_or_default(),
+        class_rescheduled: class.as_ref().is_some_and(|c| c.rescheduled),
+        class_note: class.map(|c| c.note).unwrap_or_default(),
         course_id: course.id,
         week_number: week.week_number,
         week_title: week.title,

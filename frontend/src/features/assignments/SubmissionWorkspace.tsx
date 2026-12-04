@@ -278,7 +278,9 @@ export function SubmissionWorkspace({ assignment }: { assignment: AssignmentDeta
               <CardDescription>
                 {d.submitted_at
                   ? `Attempt ${d.attempt} · submitted ${formatDateTime(d.submitted_at, timezone)}`
-                  : groupMember
+                  : d.status === 'graded'
+                    ? 'Graded without a submission.'
+                    : groupMember
                     ? 'Only the group leader can submit this assignment.'
                     : 'This assignment is no longer accepting submissions.'}
               </CardDescription>

@@ -36,6 +36,8 @@ This is intentional: it reflects how much of the *available* work is done.
 - Grades become visible to the student only when the review is **returned**. Draft reviews,
   unreleased scores and unreleased feedback are never sent to students.
 - **Average grade %** is the mean of `score / max score` over returned grades.
+- The instructor can grade a student who submitted nothing. The grade is stored on an unsubmitted
+  (attempt 0) row, so no late penalty applies; on group work it goes to the group leader's row.
 - **Late penalty:** if the submission was late and the assignment's policy is *Accept with penalty*,
   the stored score is `raw × (1 − penalty%)`; the deducted amount is stored and shown.
 - With a rubric, the score is the sum of the criterion scores, each bounded by its maximum. Rubric

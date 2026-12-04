@@ -50,8 +50,12 @@ export function FeedbackPanel({ detail }: { detail: SubmissionDetail }) {
                 </span>
               )}
               <span>{f.author_name ?? 'Instructor'}</span>
-              <span>·</span>
-              <span>Attempt {f.attempt}</span>
+              {f.attempt > 0 && (
+                <>
+                  <span>·</span>
+                  <span>Attempt {f.attempt}</span>
+                </>
+              )}
               <span>·</span>
               <span>{formatDateTime(f.released_at ?? f.created_at, timezone)}</span>
               {!f.released_at && <span className="text-warning">(not yet returned)</span>}

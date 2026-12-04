@@ -80,7 +80,7 @@ export function LessonPage() {
         </div>
       </header>
 
-      <LiveClassCard url={l.class_meeting_url} startsAt={l.class_starts_at} endsAt={l.class_ends_at} timezone={timezone} />
+      <LiveClassCard url={l.class_meeting_url} startsAt={l.class_starts_at} endsAt={l.class_ends_at} timezone={timezone} location={l.class_location} note={l.class_note} rescheduled={l.class_rescheduled} />
 
       {!l.prerequisites_met ? (
         <Card className="border-warning/30">

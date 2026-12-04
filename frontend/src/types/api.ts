@@ -195,6 +195,9 @@ export interface LessonDetail extends Lesson {
   class_meeting_url: string | null
   class_starts_at: string | null
   class_ends_at: string | null
+  class_location: string
+  class_rescheduled: boolean
+  class_note: string
 }
 
 export type AssignmentKind = 'written' | 'file_upload' | 'code' | 'lab_report' | 'research' | 'repository' | 'mixed'
@@ -524,6 +527,8 @@ export interface CalendarEntry {
   /** Instructor-defined event: users who may write meeting notes. */
   note_taker_ids: string[]
   series: EventSeries | null
+  /** Set on scheduled classes. */
+  class_session: { week_number: number; day_number: number; rescheduled: boolean } | null
 }
 
 export interface WeekProgress {
@@ -812,6 +817,8 @@ export interface AttendanceSession {
   starts_at: string | null
   ends_at: string | null
   location: string
+  /** This class was moved or changed from the weekly schedule. */
+  rescheduled: boolean
   marked: number
 }
 
@@ -845,3 +852,23 @@ export interface MyAttendance {
   sessions: (AttendanceSession & { status: AttendanceStatus | null })[]
   summary: AttendanceSummary
 }
+
+export interface ClassValues {
+  date: string | null
+  start_time: string
+  end_time: string | null
+  location: string
+  meeting_url: string | null
+}
+
+export interface ClassDetail {
+  week_number: number
+  day_number: number
+  timezone: string
+  scheduled: ClassValues
+  current: ClassValues
+  rescheduled: boolean
+  note: string
+}
+
+export type ClassChange = ClassValues & { note: string }

@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input, NativeSelect, Textarea } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/misc'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { RescheduleClassDialog, type ClassTarget } from '@/features/courses/RescheduleClassDialog'
 import { useCourses } from '@/hooks/queries'
 import { useAuth } from '@/lib/auth'
 import { useBreadcrumbs } from '@/lib/breadcrumbs'
@@ -423,7 +424,7 @@ function EventDialog({ open, onOpenChange, entry, defaultDate }: { open: boolean
   )
 }
 
-function EntryChip({ e, onEdit }: { e: CalendarEntry; onEdit?: (e: CalendarEntry) => void }) {
+function EntryChip({ e, onEdit, onMove }: { e: CalendarEntry; onEdit?: (e: CalendarEntry) => void; onMove?: (t: ClassTarget) => void }) {
   const { timezone } = useAuth()
   const content = (
     <>
@@ -439,6 +440,13 @@ function EntryChip({ e, onEdit }: { e: CalendarEntry; onEdit?: (e: CalendarEntry
   if (e.event_id && onEdit)
     return (
       <button type="button" className={cls} onClick={() => onEdit(e)} title={e.title}>
+        {content}
+      </button>
+    )
+  const session = e.class_session
+  if (session && onMove)
+    return (
+      <button type="button" className={cls} onClick={() => onMove({ courseId: e.course_id, week: session.week_number, day: session.day_number, lessonLink: e.link })} title={`${e.title} (change this class)`}>
         {content}
       </button>
     )
@@ -458,6 +466,7 @@ function EntryChip({ e, onEdit }: { e: CalendarEntry; onEdit?: (e: CalendarEntry
 export function CalendarPage() {
   useBreadcrumbs([{ label: 'Calendar' }])
   const { isAdmin, timezone } = useAuth()
+  const [moving, setMoving] = React.useState<ClassTarget | null>(null)
   const courses = useCourses()
   const [month, setMonth] = React.useState(() => startOfMonth(new Date()))
   const [view, setView] = React.useState<'month' | 'agenda'>(() => (window.innerWidth < 640 ? 'agenda' : 'month'))
@@ -556,7 +565,7 @@ export function CalendarPage() {
                     )}
                   </div>
                   <div className="space-y-0.5">
-                    {q.isLoading ? null : items.slice(0, 3).map((e) => <EntryChip key={e.id} e={e} onEdit={isAdmin ? setEditing : undefined} />)}
+                    {q.isLoading ? null : items.slice(0, 3).map((e) => <EntryChip key={e.id} e={e} onEdit={isAdmin ? setEditing : undefined} onMove={isAdmin ? setMoving : undefined} />)}
                     {items.length > 3 && <div className="px-1 text-[11px] text-muted-foreground">+{items.length - 3} more</div>}
                   </div>
                 </div>
@@ -595,7 +604,13 @@ export function CalendarPage() {
                         </div>
                       </div>
                       {isSafeMeetingUrl(e.meeting_url) && classPhase(e.starts_at, e.ends_at) !== 'ended' && <JoinClassButton url={e.meeting_url} size="sm" />}
+                      {e.class_session?.rescheduled && <Badge variant="warning">Changed</Badge>}
                       <Badge variant={KIND_STYLE[e.kind].badge}>{CALENDAR_KIND_LABELS[e.kind]}</Badge>
+                      {isAdmin && e.class_session && (
+                        <Button variant="ghost" size="sm" onClick={() => setMoving({ courseId: e.course_id, week: e.class_session!.week_number, day: e.class_session!.day_number })}>
+                          Change
+                        </Button>
+                      )}
                       {e.event_id && e.note_taker_ids.length > 0 && (
                         <Button asChild variant="outline" size="sm">
                           <Link to={`/meeting-notes?event=${e.event_id}`}>
@@ -631,6 +646,7 @@ export function CalendarPage() {
           </span>
         ))}
       </div>
+      <RescheduleClassDialog target={moving} onClose={() => setMoving(null)} />
       {isAdmin && (
         <EventDialog
           open={!!editing || !!creating}

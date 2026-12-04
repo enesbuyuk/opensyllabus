@@ -35,14 +35,11 @@ async fn sessions(state: &AppState, course: &Course) -> AppResult<Vec<Attendance
     let sched = super::courses::load_schedule(state, &course.id).await?;
     let tz: chrono_tz::Tz = sched.timezone.parse().unwrap_or(chrono_tz::UTC);
     let start = course.start_date.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+    let changes = schedule::overrides(&state.pool, &course.id).await?;
     let mut out = Vec::new();
     for week_number in 1..=course.duration_weeks {
         for slot in &sched.slots {
-            let date = start.map(|s| schedule::class_date(s, week_number, slot.weekday as u32));
-            let times = match (date, schedule::parse_time(&slot.start_time)) {
-                (Some(d), Some(t)) => Some(schedule::class_times(d, t, slot.end_time.as_deref().and_then(schedule::parse_time), tz)),
-                _ => None,
-            };
+            let class = schedule::class(start, week_number, slot, changes.get(&(week_number, slot.day_number)), tz);
             out.push(AttendanceSession {
                 key: class_key(week_number, slot.day_number),
                 kind: "class".into(),
@@ -51,10 +48,11 @@ async fn sessions(state: &AppState, course: &Course) -> AppResult<Vec<Attendance
                 event_id: None,
                 occurrence_date: None,
                 title: None,
-                date: date.map(|d| d.format("%Y-%m-%d").to_string()),
-                starts_at: times.map(|(s, _)| fmt_ts(s)),
-                ends_at: times.and_then(|(_, e)| e.map(fmt_ts)),
-                location: slot.location.clone(),
+                date: class.date.map(|d| d.format("%Y-%m-%d").to_string()),
+                starts_at: class.starts.map(fmt_ts),
+                ends_at: class.ends.map(fmt_ts),
+                location: class.location,
+                rescheduled: class.rescheduled,
                 marked: 0,
             });
         }
@@ -104,6 +102,7 @@ async fn event_sessions(state: &AppState, course: &Course) -> AppResult<Vec<Atte
                 starts_at: Some(entry.starts_at),
                 ends_at: entry.ends_at,
                 location: e.location.clone(),
+                rescheduled: false,
                 marked: 0,
             });
         }

@@ -6,6 +6,7 @@ pub mod assignments;
 pub mod attendance;
 pub mod auth;
 pub mod calendar;
+pub mod classes;
 pub mod courses;
 pub mod curriculum;
 pub mod dashboard;

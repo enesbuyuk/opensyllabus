@@ -72,7 +72,7 @@ function SubmissionView({ id, onBack, onSelect }: { id: string; onBack: () => vo
         <div className="flex flex-col items-end gap-1">
           <SubmissionStatusBadge status={d.status} late={d.is_late} />
           <span className="text-xs text-muted-foreground">
-            Attempt {d.attempt} · {formatDateTime(d.submitted_at, timezone)}
+            {d.attempt > 0 ? `Attempt ${d.attempt} · ${formatDateTime(d.submitted_at, timezone)}` : 'Not submitted'}
           </span>
           {d.is_late && <Badge variant="warning">Submitted after deadline</Badge>}
         </div>
@@ -247,7 +247,7 @@ export function ReviewsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-medium">{s.group_name ? `${s.group_name} (${s.student_name})` : s.student_name}</span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">{relativeTime(s.submitted_at)}</span>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">{s.submitted_at ? relativeTime(s.submitted_at) : 'Not submitted'}</span>
                       </div>
                       <div className="truncate text-xs text-muted-foreground">
                         {s.week_number ? `W${s.week_number} · ` : ''}

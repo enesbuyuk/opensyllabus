@@ -43,7 +43,7 @@ pub async fn my_submission(State(state): State<AppState>, user: AuthUser, Path(i
     let a = student_assignment(&state, &user, &id).await?;
     let sub = match svc::find(&state.pool, &a.id, &user.id).await? {
         Some(s) => s,
-        None => svc::empty_for(&a, &user),
+        None => svc::empty_for(&a, &user.id),
     };
     Ok(json(svc::detail(&state.pool, sub, &user).await?))
 }
@@ -255,5 +255,84 @@ pub async fn review(
     )
     .await;
     let sub: Submission = sqlx::query_as("SELECT * FROM submissions WHERE id = ?").bind(&id).fetch_one(&state.pool).await?;
+    Ok(json(svc::detail(&state.pool, sub, &admin).await?))
+}
+
+/// The assignment and the student whose row carries the grade: the group leader on group work.
+async fn grading_target(state: &AppState, admin: &AdminUser, id: &str, student_id: &str) -> AppResult<(Assignment, String)> {
+    let (a, _) = access::assignment_for(&state.pool, admin, id, &now(), &state.today()).await?;
+    let enrolled: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM course_enrollments e JOIN users u ON u.id = e.user_id WHERE e.course_id = ? AND e.user_id = ? AND u.role = 'student'",
+    )
+    .bind(&a.course_id)
+    .bind(student_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if enrolled == 0 {
+        return Err(AppError::NotFound("Student"));
+    }
+    if a.status == "draft" {
+        return Err(AppError::Conflict("Publish the assignment before grading it".into()));
+    }
+    if !a.is_group {
+        return Ok((a, student_id.to_string()));
+    }
+    match groups::group_of(&state.pool, &a.id, student_id).await? {
+        Some((_, leader)) => Ok((a, leader)),
+        None => Err(AppError::bad_request("Add the student to a group before grading this assignment")),
+    }
+}
+
+#[utoipa::path(get, path = "/api/v1/assignments/{id}/students/{student_id}/submission", tag = "submissions",
+    params(("id" = String, Path), ("student_id" = String, Path)),
+    responses((status = 200, body = SubmissionDetail, description = "A student's submission for grading (an empty one when nothing was saved)")))]
+pub async fn student_submission(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    Path((id, student_id)): Path<(String, String)>,
+) -> AppResult<Response> {
+    let (a, target) = grading_target(&state, &admin, &id, &student_id).await?;
+    let sub = match svc::find(&state.pool, &a.id, &target).await? {
+        Some(s) => s,
+        None => svc::empty_for(&a, &target),
+    };
+    Ok(json(svc::detail(&state.pool, sub, &admin).await?))
+}
+
+#[utoipa::path(post, path = "/api/v1/assignments/{id}/students/{student_id}/review", tag = "submissions",
+    params(("id" = String, Path), ("student_id" = String, Path)), request_body = ReviewRequest,
+    responses((status = 200, body = SubmissionDetail, description = "Grades a student whether or not they submitted anything")))]
+pub async fn review_student(
+    State(state): State<AppState>,
+    Extension(ip): Extension<ClientIp>,
+    admin: AdminUser,
+    Path((id, student_id)): Path<(String, String)>,
+    ApiJson(req): ApiJson<ReviewRequest>,
+) -> AppResult<Response> {
+    let (a, target) = grading_target(&state, &admin, &id, &student_id).await?;
+    let existed = svc::find(&state.pool, &a.id, &target).await?.is_some();
+    let sub = svc::get_or_create(&state.pool, &a, &target).await?;
+    let action = req.action.clone();
+    if let Err(e) = svc::review(&state.pool, &sub, &a, &admin, req).await {
+        if !existed {
+            // A rejected review must not leave an empty draft behind.
+            sqlx::query("DELETE FROM submissions WHERE id = ? AND status = 'draft' AND attempt = 0 AND body_md = ''")
+                .bind(&sub.id)
+                .execute(&state.pool)
+                .await?;
+        }
+        return Err(e);
+    }
+    audit::log(
+        &state.pool,
+        Some(&admin.id),
+        &format!("submission.review.{action}"),
+        "submission",
+        Some(&sub.id),
+        serde_json::json!({ "student_id": target, "submitted": sub.attempt > 0 }),
+        ip.0.as_deref(),
+    )
+    .await;
+    let sub: Submission = sqlx::query_as("SELECT * FROM submissions WHERE id = ?").bind(&sub.id).fetch_one(&state.pool).await?;
     Ok(json(svc::detail(&state.pool, sub, &admin).await?))
 }

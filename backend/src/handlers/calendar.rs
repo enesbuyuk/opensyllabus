@@ -12,7 +12,7 @@ use crate::{
     auth::{access, AdminUser, AuthUser},
     errors::{AppError, AppResult},
     middleware::ClientIp,
-    models::misc::{CalendarEntry, CalendarEvent, CalendarEventInput, EventSeries, Recurrence, SkipOccurrenceRequest},
+    models::misc::{CalendarEntry, CalendarEvent, CalendarEventInput, ClassRef, EventSeries, Recurrence, SkipOccurrenceRequest},
     repositories::assignments::{self as assignment_repo, AssignmentFilter},
     services::{
         audit, progress,
@@ -88,6 +88,7 @@ fn event_entry(e: &CalendarEvent, starts_at: String, ends_at: Option<String>, se
         takes_attendance: e.takes_attendance,
         note_taker_ids: e.note_taker_ids.clone(),
         series,
+        class_session: None,
     }
 }
 
@@ -172,6 +173,7 @@ pub async fn entries(State(state): State<AppState>, user: AuthUser, Query(q): Qu
                 takes_attendance: false,
                 note_taker_ids: vec![],
                 series: None,
+                class_session: None,
             });
         }
         // Course milestones derived from the course dates (all-day, dated in the platform timezone).
@@ -223,6 +225,7 @@ pub async fn entries(State(state): State<AppState>, user: AuthUser, Query(q): Qu
                 takes_attendance: false,
                 note_taker_ids: vec![],
                 series: None,
+                class_session: None,
             });
         }
     }
@@ -267,6 +270,7 @@ async fn class_entries(
     .bind(&course.id)
     .fetch_all(&state.pool)
     .await?;
+    let changes = schedule::overrides(&state.pool, &course.id).await?;
     let mut out = Vec::new();
     for Row {
         id: lesson_id,
@@ -280,9 +284,9 @@ async fn class_entries(
     } in lessons
     {
         let Some(slot) = sched.slots.iter().find(|s| s.day_number == day) else { continue };
-        let Some(start_time) = schedule::parse_time(&slot.start_time) else { continue };
-        let date = schedule::class_date(start, week_number, slot.weekday as u32);
-        let (starts, ends) = schedule::class_times(date, start_time, slot.end_time.as_deref().and_then(schedule::parse_time), tz);
+        let class = schedule::class(Some(start), week_number, slot, changes.get(&(week_number, day)), tz);
+        let Some(starts) = class.starts else { continue };
+        let ends = class.ends;
         if starts >= win_to || ends.unwrap_or(starts) < win_from {
             continue;
         }
@@ -292,19 +296,20 @@ async fn class_entries(
             id: format!("class:{lesson_id}"),
             kind: "class".into(),
             title: if open { format!("W{week_number} · {title}") } else { format!("Week {week_number}, day {day}") },
-            description: String::new(),
+            description: class.note,
             starts_at: fmt_ts(starts),
             ends_at: ends.map(fmt_ts),
             all_day: false,
-            location: slot.location.clone(),
+            location: class.location,
             course_id: course.id.clone(),
             course_title: course.title.clone(),
             link: open.then(|| format!("/lessons/{lesson_id}")),
-            meeting_url: if open { lesson_meeting.or_else(|| slot.meeting_url.clone()) } else { slot.meeting_url.clone() },
+            meeting_url: class.meeting_url.or_else(|| lesson_meeting.filter(|_| open)).or_else(|| slot.meeting_url.clone()),
             event_id: None,
             takes_attendance: false,
             note_taker_ids: vec![],
             series: None,
+            class_session: Some(ClassRef { week_number, day_number: day, rescheduled: class.rescheduled }),
         });
     }
     Ok(out)

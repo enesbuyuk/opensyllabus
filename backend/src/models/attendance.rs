@@ -25,6 +25,8 @@ pub struct AttendanceSession {
     pub starts_at: Option<String>,
     pub ends_at: Option<String>,
     pub location: String,
+    /// This class was moved or changed from the weekly schedule.
+    pub rescheduled: bool,
     /// Number of students with a record for this class.
     pub marked: i64,
 }

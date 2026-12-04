@@ -210,6 +210,17 @@ pub struct CalendarEntry {
     pub note_taker_ids: Vec<String>,
     /// Set when the entry is one occurrence of a repeating event.
     pub series: Option<EventSeries>,
+    /// Set on scheduled classes (`kind = class`).
+    pub class_session: Option<ClassRef>,
+}
+
+/// Which class of the course a calendar entry shows.
+#[derive(Serialize, ToSchema)]
+pub struct ClassRef {
+    pub week_number: i64,
+    pub day_number: i64,
+    /// Moved or changed from the weekly schedule; the entry's description holds the note.
+    pub rescheduled: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]

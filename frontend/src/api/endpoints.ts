@@ -35,6 +35,9 @@ export const coursesApi = {
   create: (body: CourseInput) => api.post<{ id: string }>('/courses', body),
   update: (id: string, body: CourseInput) => api.patch<T.Course>(`/courses/${id}`, body),
   remove: (id: string) => api.delete(`/courses/${id}`),
+  classDetail: (id: string, week: number, day: number) => api.get<T.ClassDetail>(`/courses/${id}/classes/${week}/${day}`),
+  rescheduleClass: (id: string, week: number, day: number, body: T.ClassChange) => api.put<T.ClassDetail>(`/courses/${id}/classes/${week}/${day}`, body),
+  resetClass: (id: string, week: number, day: number) => api.delete<T.ClassDetail>(`/courses/${id}/classes/${week}/${day}`),
   schedule: (id: string) => api.get<T.CourseSchedule>(`/courses/${id}/schedule`),
   updateSchedule: (id: string, body: T.CourseSchedule) => api.put<T.CourseSchedule>(`/courses/${id}/schedule`, body),
   uploadCover: (id: string, file: File) => api.upload<T.Course>(`/courses/${id}/cover`, file),
@@ -106,6 +109,8 @@ export const assignmentsApi = {
   deleteAttachment: (id: string, fileId: string) => api.delete(`/assignments/${id}/submission/attachments/${fileId}`),
   submit: (id: string) => api.post<T.Submission>(`/assignments/${id}/submissions`),
   submissions: (id: string) => api.get<T.SubmissionListItem[]>(`/assignments/${id}/submissions`),
+  studentSubmission: (id: string, studentId: string) => api.get<T.SubmissionDetail>(`/assignments/${id}/students/${studentId}/submission`),
+  reviewStudent: (id: string, studentId: string, body: ReviewInput) => api.post<T.SubmissionDetail>(`/assignments/${id}/students/${studentId}/review`, body),
   groups: (id: string) => api.get<T.GroupInfo[]>(`/assignments/${id}/groups`),
   createGroup: (id: string, body: GroupInput) => api.post<{ id: string }>(`/assignments/${id}/groups`, body),
   updateGroup: (id: string, groupId: string, body: GroupInput) => api.put<T.GroupInfo>(`/assignments/${id}/groups/${groupId}`, body),
@@ -114,6 +119,8 @@ export const assignmentsApi = {
     api.put<T.GroupInfo>(`/assignments/${id}/groups/${groupId}/members/${studentId}/override`, { score }),
 }
 
+export type ReviewInput = { action: 'save' | 'return' | 'request_revision'; score?: number | null; rubric_scores?: Record<string, number>; feedback?: string }
+
 export type GroupInput = { name: string; leader_id: string; member_ids: string[]; replace_individual_submissions?: boolean }
 
 export const submissionsApi = {
@@ -121,7 +128,7 @@ export const submissionsApi = {
     api.get<T.SubmissionListItem[]>('/submissions', q),
   get: (id: string) => api.get<T.SubmissionDetail>(`/submissions/${id}`),
   startReview: (id: string) => api.post<void>(`/submissions/${id}/start-review`),
-  review: (id: string, body: { action: 'save' | 'return' | 'request_revision'; score?: number | null; rubric_scores?: Record<string, number>; feedback?: string }) =>
+  review: (id: string, body: ReviewInput) =>
     api.post<T.SubmissionDetail>(`/submissions/${id}/review`, body),
 }
 

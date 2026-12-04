@@ -77,6 +77,10 @@ Taken from the [live demo](https://academy.enesbuyuk.com).
 - **Assignments:** written, file upload, code, laboratory report, research, repository URL and
   mixed types. Publication and due dates, late policies (accept, accept with a percentage penalty,
   reject), allowed file types, per-assignment size limits, rubrics and optional resubmission.
+- **Grading without a submission:** grade any enrolled student from the gradebook or the assignment page,
+  even when nothing was handed in.
+- **One-off class changes:** move, retime or relocate a single week's class (with a note for students)
+  without touching the weekly schedule.
 - **Review workspace:** split view with the submission on one side and the grading panel on the
   other: inline previews of attachments, rubric scoring, written feedback, revision requests.
   Grades and feedback stay hidden from the student until you return the review.

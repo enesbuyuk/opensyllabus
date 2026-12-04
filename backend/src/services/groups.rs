@@ -380,12 +380,13 @@ pub async fn save(pool: &SqlitePool, a: &Assignment, group_id: Option<&str>, inp
         }
         // Own work would be overwritten by the group's copy. A new leader's work becomes the
         // group's submission, unless the group already has one.
-        let own_attempts: Option<i64> =
-            sqlx::query_scalar("SELECT attempt FROM submissions WHERE assignment_id = ? AND student_id = ? AND mirror_of IS NULL")
-                .bind(&a.id)
-                .bind(id)
-                .fetch_optional(pool)
-                .await?;
+        let own_attempts: Option<i64> = sqlx::query_scalar(
+            "SELECT attempt + (status = 'graded') FROM submissions WHERE assignment_id = ? AND student_id = ? AND mirror_of IS NULL",
+        )
+        .bind(&a.id)
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
         let becomes_canonical = *id == input.leader_id && old_canon.is_none();
         if own_attempts.unwrap_or(0) > 0 && old_leader.as_ref() != Some(id) && !becomes_canonical {
             submitted_alone.push((student, id.clone()));

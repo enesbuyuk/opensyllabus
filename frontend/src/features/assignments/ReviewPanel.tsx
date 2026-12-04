@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw, Save, Send } from 'lucide-react'
 import * as React from 'react'
 import { toast } from 'sonner'
-import { submissionsApi } from '@/api/endpoints'
+import { assignmentsApi, submissionsApi, type ReviewInput } from '@/api/endpoints'
 import { Field } from '@/components/form'
 import { MarkdownEditor } from '@/components/markdown-editor'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,7 @@ import { errorMessage } from '@/lib/errors'
 import type { SubmissionDetail } from '@/types/api'
 
 /** Grading form: rubric or single score, feedback, and the three review actions. */
-export function ReviewPanel({ detail }: { detail: SubmissionDetail }) {
+export function ReviewPanel({ detail, onDone }: { detail: SubmissionDetail; onDone?: () => void }) {
   const qc = useQueryClient()
   const { rubric, grade, assignment } = detail
   const draftFeedback = [...detail.feedback].reverse().find((f) => f.attempt === detail.attempt && !f.released_at)
@@ -33,24 +33,31 @@ export function ReviewPanel({ detail }: { detail: SubmissionDetail }) {
   const latePenalty = detail.is_late && assignment.late_policy === 'penalty' && effectiveScore != null ? Math.round(effectiveScore * assignment.late_penalty_percent) / 100 : 0
 
   const review = useMutation({
-    mutationFn: (action: 'save' | 'return' | 'request_revision') =>
-      submissionsApi.review(detail.id, {
+    mutationFn: (action: ReviewInput['action']) => {
+      const body: ReviewInput = {
         action,
         score: rubric.length ? undefined : effectiveScore,
         rubric_scores: rubric.length ? Object.fromEntries(Object.entries(scores).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])) : {},
         feedback,
-      }),
+      }
+      return detail.id ? submissionsApi.review(detail.id, body) : assignmentsApi.reviewStudent(assignment.id, detail.student.id, body)
+    },
     onSuccess: (d, action) => {
-      qc.setQueryData(['submission', detail.id], d)
+      qc.setQueryData(['submission', d.id], d)
+      qc.invalidateQueries({ queryKey: ['assignment', assignment.id] })
+      qc.invalidateQueries({ queryKey: ['assignment-submissions', assignment.id] })
       qc.invalidateQueries({ queryKey: ['submissions'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       qc.invalidateQueries({ queryKey: ['gradebook'] })
       toast.success(action === 'return' ? 'Returned to student' : action === 'request_revision' ? 'Revision requested' : 'Review saved (not visible to the student yet)')
+      onDone?.()
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
 
   const graded = detail.status === 'graded'
+  // A hidden draft grade only makes sense once something was handed in.
+  const neverSubmitted = detail.attempt === 0 && (detail.status === 'draft' || detail.status === 'not_started')
   return (
     <div className="space-y-4">
       {rubric.length > 0 ? (
@@ -97,7 +104,7 @@ export function ReviewPanel({ detail }: { detail: SubmissionDetail }) {
         <MarkdownEditor value={feedback} onChange={setFeedback} minRows={8} placeholder="What went well, what to improve…" />
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        {!graded && (
+        {!graded && !neverSubmitted && (
           <Button variant="ghost" onClick={() => review.mutate('save')} loading={review.isPending && review.variables === 'save'} disabled={review.isPending}>
             <Save /> Save draft
           </Button>

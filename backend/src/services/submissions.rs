@@ -58,7 +58,7 @@ pub fn can_edit(a: &Assignment, sub: Option<&Submission>, now: &str) -> bool {
     }
 }
 
-async fn get_or_create(pool: &SqlitePool, a: &Assignment, student_id: &str) -> AppResult<Submission> {
+pub async fn get_or_create(pool: &SqlitePool, a: &Assignment, student_id: &str) -> AppResult<Submission> {
     if let Some(s) = find(pool, &a.id, student_id).await? {
         return Ok(s);
     }
@@ -272,8 +272,10 @@ fn compute_score(a: &Assignment, rubric: &[RubricCriterion], req: &ReviewRequest
 }
 
 pub async fn review(pool: &SqlitePool, sub: &Submission, a: &Assignment, reviewer: &User, req: ReviewRequest) -> AppResult<()> {
-    if sub.status == "draft" && sub.attempt == 0 {
-        return Err(AppError::Conflict("This submission has not been submitted yet".into()));
+    // Work that was never submitted can be graded, but only visibly: a hidden draft grade would
+    // sit on a copy the student may still be writing.
+    if sub.status == "draft" && sub.attempt == 0 && req.action == "save" {
+        return Err(AppError::Conflict("Nothing has been submitted yet; return the grade to the student instead".into()));
     }
     let rubric = repositories::assignments::rubric(pool, &a.id).await?;
     let scored = compute_score(a, &rubric, &req)?;
@@ -475,12 +477,12 @@ pub async fn detail(pool: &SqlitePool, sub: Submission, viewer: &User) -> AppRes
 }
 
 /// A blank, unsaved submission returned to students who have not started yet.
-pub fn empty_for(a: &Assignment, student: &User) -> Submission {
+pub fn empty_for(a: &Assignment, student_id: &str) -> Submission {
     let ts = now();
     Submission {
         id: String::new(),
         assignment_id: a.id.clone(),
-        student_id: student.id.clone(),
+        student_id: student_id.to_string(),
         status: "not_started".into(),
         body_md: String::new(),
         repository_url: None,

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { CalendarClock, ClipboardCheck, FileType2, Pencil, Scale, Timer } from 'lucide-react'
 import { Link, useParams } from 'react-router'
-import { assignmentsApi } from '@/api/endpoints'
+import { assignmentsApi, coursesApi } from '@/api/endpoints'
 import { Markdown } from '@/components/markdown'
 import { ErrorState, PageSkeleton } from '@/components/page'
 import { AssignmentStateBadge, PublishBadge, SubmissionStatusBadge } from '@/components/status'
@@ -10,12 +10,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Avatar } from '@/components/ui/misc'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { GradeStudentDialog, type GradeTarget } from '@/features/assignments/GradeStudentDialog'
 import { GroupsCard } from '@/features/assignments/GroupsCard'
 import { SubmissionWorkspace } from '@/features/assignments/SubmissionWorkspace'
 import { useAuth } from '@/lib/auth'
 import { useBreadcrumbs } from '@/lib/breadcrumbs'
 import { ASSIGNMENT_KIND_LABELS, LATE_POLICY_LABELS } from '@/lib/labels'
 import { formatDateTime, formatScore, relativeTime } from '@/lib/utils'
+import * as React from 'react'
 import type { AssignmentDetail } from '@/types/api'
 
 function Meta({ a }: { a: AssignmentDetail }) {
@@ -90,6 +92,38 @@ function Instructions({ a }: { a: AssignmentDetail }) {
   )
 }
 
+/** Students with nothing submitted, who can still be graded. */
+function NotSubmitted({ a }: { a: AssignmentDetail }) {
+  const [grading, setGrading] = React.useState<GradeTarget | null>(null)
+  const q = useQuery({ queryKey: ['gradebook', a.course_id, ''], queryFn: () => coursesApi.gradebook(a.course_id, {}), enabled: a.status !== 'draft' })
+  const rows = (q.data?.rows ?? []).filter((r) => {
+    const cell = r.cells[a.id]
+    return cell && (!cell.submission_id || cell.state === 'draft')
+  })
+  if (!rows.length) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Not submitted</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {rows.map((r) => (
+            <li key={r.student.id} className="flex items-center gap-2 py-2">
+              <Avatar name={r.student.name} className="size-6 text-[10px]" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.student.name}</span>
+              <Button variant="outline" size="sm" onClick={() => setGrading({ assignmentId: a.id, studentId: r.student.id })}>
+                Grade
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+      <GradeStudentDialog target={grading} onClose={() => setGrading(null)} />
+    </Card>
+  )
+}
+
 function InstructorSubmissions({ a }: { a: AssignmentDetail }) {
   const q = useQuery({ queryKey: ['assignment-submissions', a.id], queryFn: () => assignmentsApi.submissions(a.id) })
   return (
@@ -126,7 +160,7 @@ function InstructorSubmissions({ a }: { a: AssignmentDetail }) {
                   <TableCell>
                     <SubmissionStatusBadge status={s.status} late={s.is_late} />
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{relativeTime(s.submitted_at)}</TableCell>
+                  <TableCell className="text-muted-foreground">{s.submitted_at ? relativeTime(s.submitted_at) : 'Not submitted'}</TableCell>
                   <TableCell className="pr-5 text-right tabular-nums">{formatScore(s.score, s.max_grade)}</TableCell>
                 </TableRow>
               ))}
@@ -187,6 +221,7 @@ export function AssignmentPage() {
         <div className="space-y-6 xl:col-span-3">
           {isAdmin && a.is_group && <GroupsCard assignment={a} />}
           {isAdmin ? <InstructorSubmissions a={a} /> : <SubmissionWorkspace assignment={a} />}
+          {isAdmin && <NotSubmitted a={a} />}
         </div>
       </div>
     </div>

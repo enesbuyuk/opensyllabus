@@ -136,6 +136,10 @@ pub struct LessonDetail {
     /// Scheduled class time of this lesson, when the course has a start date and schedule.
     pub class_starts_at: Option<String>,
     pub class_ends_at: Option<String>,
+    pub class_location: String,
+    /// This week's class was moved or changed; `class_note` says why.
+    pub class_rescheduled: bool,
+    pub class_note: String,
 }
 
 #[derive(Deserialize, ToSchema)]

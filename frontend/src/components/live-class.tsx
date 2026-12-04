@@ -48,6 +48,9 @@ export function LiveClassCard({
   timezone,
   title,
   lessonLink,
+  location,
+  note,
+  rescheduled,
   className,
 }: {
   url: string | null
@@ -56,10 +59,14 @@ export function LiveClassCard({
   timezone: string
   title?: string
   lessonLink?: string
+  location?: string
+  note?: string
+  /** This week's class was moved or changed. */
+  rescheduled?: boolean
   className?: string
 }) {
   const phase = classPhase(startsAt, endsAt)
-  if (!isSafeMeetingUrl(url) && phase === 'unscheduled') return null
+  if (!isSafeMeetingUrl(url) && phase === 'unscheduled' && !rescheduled) return null
   const when = startsAt ? `${formatDateTime(startsAt, timezone, { weekday: 'short' })}${endsAt ? `–${formatTime(endsAt, timezone)}` : ''}` : null
   return (
     <div className={cn('flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs sm:flex-row sm:items-center', phase === 'live' && 'border-primary/50 bg-primary-soft', className)}>
@@ -69,11 +76,13 @@ export function LiveClassCard({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-base font-semibold">{title ?? 'Live class'}</span>
+          {rescheduled && <Badge variant="warning">Changed</Badge>}
           {phase === 'live' && <Badge>Live now</Badge>}
           {phase === 'ended' && <Badge variant="neutral">Ended</Badge>}
         </div>
         <div className="mt-0.5 text-[13px] text-muted-foreground">
           {when ?? 'Time not scheduled yet'}
+          {location && <> · {location}</>}
           {isSafeMeetingUrl(url) && host(url) && <> · {host(url)}</>}
           {lessonLink && (
             <>
@@ -84,6 +93,7 @@ export function LiveClassCard({
             </>
           )}
         </div>
+        {note && <div className="mt-1 text-[13px]">{note}</div>}
       </div>
       {isSafeMeetingUrl(url) ? (
         <JoinClassButton url={url} className="shrink-0" />

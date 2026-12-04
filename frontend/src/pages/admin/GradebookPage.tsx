@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip } from '@/components/ui/tooltip'
+import { GradeStudentDialog, type GradeTarget } from '@/features/assignments/GradeStudentDialog'
 import { useSelectedCourse } from '@/hooks/queries'
 import { useBreadcrumbs } from '@/lib/breadcrumbs'
 import { STATE_LABELS } from '@/lib/labels'
@@ -42,6 +43,7 @@ export function GradebookPage() {
   const { courses, course, select } = useSelectedCourse()
   const [mode, setMode] = React.useState<'assignments' | 'weeks'>('assignments')
   const [weekId, setWeekId] = React.useState('')
+  const [grading, setGrading] = React.useState<GradeTarget | null>(null)
   const curriculum = useQuery({ queryKey: ['curriculum', course?.id], queryFn: () => coursesApi.curriculum(course!.id), enabled: !!course })
   const q = useQuery({ queryKey: ['gradebook', course?.id, weekId], queryFn: () => coursesApi.gradebook(course!.id, { week_id: weekId || undefined }), enabled: !!course })
 
@@ -56,7 +58,7 @@ export function GradebookPage() {
       <PageHeader
         eyebrow={course.title}
         title="Gradebook"
-        description="Grades and submission states per student. Unreturned grades are shown in italics."
+        description="Grades and submission states per student. Click a cell to grade, also when nothing was submitted. Unreturned grades are shown in italics."
         actions={
           <>
             <CourseSelect courses={courses.data ?? []} value={course.id} onChange={select} />
@@ -135,13 +137,20 @@ export function GradebookPage() {
                         return (
                           <td key={c.id} className="border-b border-l p-0">
                             <Tooltip content={`${STATE_LABELS[cell.state]}${cell.attempt > 1 ? ` · attempt ${cell.attempt}` : ''}${cell.is_late ? ' · late' : ''}${cell.score != null && !cell.released ? ' · not returned' : ''}`}>
-                              {cell.submission_id ? (
+                              {cell.submission_id && cell.state !== 'draft' ? (
                                 <Link to={`/admin/reviews?submission=${cell.submission_id}`} className={cn('block px-3 py-2 text-xs hover:underline', CELL_STYLE[cell.state])}>
                                   {content}
                                   {cell.is_late && cell.state === 'graded' && <span className="ml-1 text-warning">•</span>}
                                 </Link>
                               ) : (
-                                <span className={cn('block px-3 py-2 text-xs', CELL_STYLE[cell.state])}>{content}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setGrading({ assignmentId: c.id, studentId: r.student.id })}
+                                  aria-label={`Grade ${r.student.name}: ${c.title}`}
+                                  className={cn('block w-full px-3 py-2 text-left text-xs hover:underline', CELL_STYLE[cell.state])}
+                                >
+                                  {content}
+                                </button>
                               )}
                             </Tooltip>
                           </td>
@@ -161,6 +170,7 @@ export function GradebookPage() {
           </table>
         </div>
       )}
+      <GradeStudentDialog target={grading} onClose={() => setGrading(null)} />
       {mode === 'weeks' && <p className="mt-3 text-xs text-muted-foreground">Cells show the week completion percentage (lessons completed and assignments returned with a grade).</p>}
     </>
   )

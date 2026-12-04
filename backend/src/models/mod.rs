@@ -2,6 +2,7 @@
 
 pub mod assignment;
 pub mod attendance;
+pub mod class;
 pub mod course;
 pub mod curriculum;
 pub mod group;

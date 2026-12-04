@@ -1,9 +1,74 @@
 //! Course class schedule: when course day N of week W takes place.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
+use sqlx::SqlitePool;
 
 use super::recurrence::to_utc;
+use crate::{errors::AppResult, models::course::ScheduleSlot};
+
+/// A one-off change to a single class; `None` fields follow the weekly schedule.
+#[derive(Debug, Clone, Default, sqlx::FromRow)]
+pub struct ClassOverride {
+    pub week_number: i64,
+    pub day_number: i64,
+    pub date: Option<String>,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    pub location: Option<String>,
+    pub meeting_url: Option<String>,
+    pub note: String,
+}
+
+/// Overrides of a course, keyed by (week number, course day).
+pub async fn overrides(pool: &SqlitePool, course_id: &str) -> AppResult<HashMap<(i64, i64), ClassOverride>> {
+    let rows: Vec<ClassOverride> = sqlx::query_as(
+        "SELECT week_number, day_number, date, start_time, end_time, location, meeting_url, note FROM class_overrides WHERE course_id = ?",
+    )
+    .bind(course_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|r| ((r.week_number, r.day_number), r)).collect())
+}
+
+/// When and where one class actually meets.
+pub struct Class {
+    pub date: Option<NaiveDate>,
+    pub starts: Option<DateTime<Utc>>,
+    pub ends: Option<DateTime<Utc>>,
+    pub location: String,
+    /// Link set for this one class; it wins over lesson and weekly links.
+    pub meeting_url: Option<String>,
+    pub note: String,
+    pub rescheduled: bool,
+}
+
+/// Applies a class's override, if any, to its weekly slot.
+pub fn class(start_date: Option<NaiveDate>, week_number: i64, slot: &ScheduleSlot, change: Option<&ClassOverride>, tz: Tz) -> Class {
+    let date = change
+        .and_then(|c| c.date.as_deref())
+        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .or_else(|| start_date.map(|s| class_date(s, week_number, slot.weekday as u32)));
+    let (start, end) = match change.and_then(|c| c.start_time.as_deref().map(|s| (s, c.end_time.as_deref()))) {
+        Some(times) => times,
+        None => (slot.start_time.as_str(), slot.end_time.as_deref()),
+    };
+    let times = match (date, parse_time(start)) {
+        (Some(d), Some(t)) => Some(class_times(d, t, end.and_then(parse_time), tz)),
+        _ => None,
+    };
+    Class {
+        date,
+        starts: times.map(|(s, _)| s),
+        ends: times.and_then(|(_, e)| e),
+        location: change.and_then(|c| c.location.clone()).unwrap_or_else(|| slot.location.clone()),
+        meeting_url: change.and_then(|c| c.meeting_url.clone()),
+        note: change.map(|c| c.note.clone()).unwrap_or_default(),
+        rescheduled: change.is_some(),
+    }
+}
 
 /// Date of the class on ISO `weekday` (1 = Monday) in course week `week_number`. Weeks are the
 /// 7 days starting at `start_date + (week_number - 1) * 7`, as in `progress::week_start_date`,

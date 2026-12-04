@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, CheckCheck, Save } from 'lucide-react'
+import { CalendarCheck, CalendarClock, CheckCheck, Save } from 'lucide-react'
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -9,6 +9,8 @@ import { EmptyState, ErrorState, PageHeader, PageSkeleton } from '@/components/p
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { NativeSelect } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import { RescheduleClassDialog, type ClassTarget } from '@/features/courses/RescheduleClassDialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useSelectedCourse } from '@/hooks/queries'
@@ -53,6 +55,7 @@ function TakeAttendance({ courseId, data }: { courseId: string; data: CourseAtte
   React.useEffect(() => setDraft(saved), [saved])
   const changed = data.students.filter((st) => draft[st.id] !== saved[st.id])
   const classes = data.sessions.filter((s) => s.kind === 'class')
+  const [moving, setMoving] = React.useState<ClassTarget | null>(null)
   const events = data.sessions.filter((s) => s.kind === 'event')
 
   const save = useMutation({
@@ -87,6 +90,12 @@ function TakeAttendance({ courseId, data }: { courseId: string; data: CourseAtte
             </optgroup>
           )}
         </NativeSelect>
+        {session.rescheduled && <Badge variant="warning">Changed</Badge>}
+        {session.kind === 'class' && (
+          <Button variant="outline" size="sm" onClick={() => setMoving({ courseId, week: session.week_number!, day: session.day_number! })}>
+            <CalendarClock /> Change time or place
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
@@ -131,6 +140,7 @@ function TakeAttendance({ courseId, data }: { courseId: string; data: CourseAtte
           <Save /> Save attendance
         </Button>
       </CardFooter>
+      <RescheduleClassDialog target={moving} onClose={() => setMoving(null)} />
     </Card>
   )
 }
