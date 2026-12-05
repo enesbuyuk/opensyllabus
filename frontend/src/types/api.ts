@@ -202,6 +202,7 @@ export interface LessonDetail extends Lesson {
   class_ends_at: string | null
   class_location: string
   class_rescheduled: boolean
+  class_cancelled: boolean
   class_note: string
 }
 
@@ -533,7 +534,7 @@ export interface CalendarEntry {
   note_taker_ids: string[]
   series: EventSeries | null
   /** Set on scheduled classes. */
-  class_session: { week_number: number; day_number: number; rescheduled: boolean } | null
+  class_session: { week_number: number; day_number: number; rescheduled: boolean; cancelled: boolean } | null
 }
 
 export interface WeekProgress {
@@ -968,7 +969,9 @@ export interface ClassDetail {
   scheduled: ClassValues
   current: ClassValues
   rescheduled: boolean
+  /** This class is called off. */
+  cancelled: boolean
   note: string
 }
 
-export type ClassChange = ClassValues & { note: string }
+export type ClassChange = ClassValues & { note: string; cancelled?: boolean }

@@ -90,6 +90,8 @@ Taken from the [live demo](https://academy.enesbuyuk.com).
   lesson week and class; a detail page per student; infographic PDF export for one student or the whole
   class, and CSV.
 - **Lesson completion** by the student, by the instructor, or automatically from attendance.
+- **Class changes:** move, retime, relocate or cancel a single class without touching the weekly
+  schedule.
 - **Student activity** in the reports: how often students visit, roughly how long, which kinds of pages
   and which lessons, with their recent sign-ins, completions and submissions.
 - **Student management:** create accounts, enrol students, generate one-time setup or password

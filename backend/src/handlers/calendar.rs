@@ -304,12 +304,16 @@ async fn class_entries(
             course_id: course.id.clone(),
             course_title: course.title.clone(),
             link: open.then(|| format!("/lessons/{lesson_id}")),
-            meeting_url: class.meeting_url.or_else(|| lesson_meeting.filter(|_| open)).or_else(|| slot.meeting_url.clone()),
+            meeting_url: class
+                .meeting_url
+                .or_else(|| lesson_meeting.filter(|_| open))
+                .or_else(|| slot.meeting_url.clone())
+                .filter(|_| !class.cancelled),
             event_id: None,
             takes_attendance: false,
             note_taker_ids: vec![],
             series: None,
-            class_session: Some(ClassRef { week_number, day_number: day, rescheduled: class.rescheduled }),
+            class_session: Some(ClassRef { week_number, day_number: day, rescheduled: class.rescheduled, cancelled: class.cancelled }),
         });
     }
     Ok(out)

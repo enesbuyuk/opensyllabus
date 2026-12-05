@@ -143,3 +143,55 @@ async fn one_class_can_be_moved_without_touching_the_weekly_schedule() {
     let notes = admin.get(&format!("/api/v1/lessons/{}/notes", lessons[0])).await.assert(StatusCode::OK);
     assert!(notes.body.to_string().contains("\"occurrence_date\":\"2020-01-06\""));
 }
+
+#[tokio::test]
+async fn one_class_can_be_cancelled_and_restored() {
+    let app = TestApp::new().await;
+    let mut admin = app.admin().await;
+    let (course_id, week_id, lessons) = published_course(&mut admin).await;
+    admin.patch(&format!("/api/v1/weeks/{week_id}"), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    admin.patch(&format!("/api/v1/lessons/{}", lessons[0]), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    let ada = create_student(&mut admin, "ada@example.com", &course_id).await;
+    admin.patch(&format!("/api/v1/courses/{course_id}"), json!({ "start_date": "2020-01-06" })).await.assert(StatusCode::OK);
+    admin
+        .put(
+            &format!("/api/v1/courses/{course_id}/schedule"),
+            json!({ "timezone": "Europe/Istanbul", "slots": [{ "day_number": 1, "weekday": 1, "start_time": "10:00", "meeting_url": "https://meet.example.com/x" }] }),
+        )
+        .await
+        .assert(StatusCode::OK);
+    let url = format!("/api/v1/courses/{course_id}/classes/1/1");
+    let attendance = format!("/api/v1/courses/{course_id}/attendance");
+    let mark = |status: Option<&str>| json!({ "week_number": 1, "day_number": 1, "records": [{ "student_id": ada, "status": status }] });
+    let cancel = json!({ "start_time": "10:00", "note": "Instructor is ill", "cancelled": true });
+
+    admin.put(&attendance, mark(Some("present"))).await.assert(StatusCode::OK);
+    admin.put(&url, cancel.clone()).await.assert(StatusCode::CONFLICT);
+    admin.put(&attendance, mark(None)).await.assert(StatusCode::OK);
+    let done = admin.put(&url, cancel.clone()).await.assert(StatusCode::OK);
+    assert_eq!(done.body["cancelled"], true);
+    assert_eq!(done.body["rescheduled"], false);
+
+    let att = admin.get(&attendance).await.assert(StatusCode::OK);
+    assert!(att.body["sessions"].as_array().unwrap().iter().all(|s| s["key"] != "class:1-1"));
+    admin.put(&attendance, mark(Some("present"))).await.assert(StatusCode::BAD_REQUEST);
+
+    let mut s = app.client();
+    s.login("ada@example.com", "student-pass-1").await;
+    s.put(&url, cancel).await.assert(StatusCode::FORBIDDEN);
+    let lesson = s.get(&format!("/api/v1/lessons/{}", lessons[0])).await.assert(StatusCode::OK);
+    assert_eq!(lesson.body["class_cancelled"], true);
+    assert_eq!(lesson.body["class_note"], "Instructor is ill");
+    assert!(lesson.body["class_meeting_url"].is_null());
+    let range = "/api/v1/calendar?from=2020-01-01T00:00:00Z&to=2020-01-12T00:00:00Z";
+    let cal = s.get(range).await.assert(StatusCode::OK);
+    let class = cal.body.as_array().unwrap().iter().find(|e| e["kind"] == "class").unwrap();
+    assert_eq!(class["class_session"]["cancelled"], true);
+    assert!(class["meeting_url"].is_null());
+
+    admin.delete(&url).await.assert(StatusCode::OK);
+    let cal = s.get(range).await.assert(StatusCode::OK);
+    let class = cal.body.as_array().unwrap().iter().find(|e| e["kind"] == "class").unwrap();
+    assert_eq!(class["class_session"]["cancelled"], false);
+    assert_eq!(class["meeting_url"], "https://meet.example.com/x");
+}

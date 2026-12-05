@@ -40,6 +40,9 @@ async fn sessions(state: &AppState, course: &Course) -> AppResult<Vec<Attendance
     for week_number in 1..=course.duration_weeks {
         for slot in &sched.slots {
             let class = schedule::class(start, week_number, slot, changes.get(&(week_number, slot.day_number)), tz);
+            if class.cancelled {
+                continue;
+            }
             out.push(AttendanceSession {
                 key: class_key(week_number, slot.day_number),
                 kind: "class".into(),

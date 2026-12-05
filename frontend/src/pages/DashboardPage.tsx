@@ -80,23 +80,33 @@ function NextClass() {
     },
     refetchInterval: 5 * 60_000,
   })
-  const next = (q.data ?? [])
+  const coming = (q.data ?? [])
     .filter((e) => e.kind === 'class' && classPhase(e.starts_at, e.ends_at) !== 'ended')
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0]
-  if (!next) return null
-  const live = classPhase(next.starts_at, next.ends_at) === 'live'
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const next = coming.find((e) => !e.class_session?.cancelled)
+  // Cancellations before the next class that does take place are announced above it.
+  const cancelled = coming.filter((e) => e.class_session?.cancelled && (!next || e.starts_at <= next.starts_at))
+  if (!next && !cancelled.length) return null
+  const live = next && classPhase(next.starts_at, next.ends_at) === 'live'
   return (
-    <LiveClassCard
-      url={next.meeting_url}
-      startsAt={next.starts_at}
-      endsAt={next.ends_at}
-      timezone={timezone}
-      title={`${live ? 'Class now' : 'Next class'}: ${next.title}`}
-      lessonLink={next.link ?? undefined}
-      location={next.location}
-      note={next.class_session ? next.description : undefined}
-      rescheduled={next.class_session?.rescheduled}
-    />
+    <>
+      {cancelled.map((e) => (
+        <LiveClassCard key={e.id} url={null} startsAt={e.starts_at} endsAt={e.ends_at} timezone={timezone} title={`Class cancelled: ${e.title}`} lessonLink={e.link ?? undefined} note={e.description} cancelled />
+      ))}
+      {next && (
+        <LiveClassCard
+          url={next.meeting_url}
+          startsAt={next.starts_at}
+          endsAt={next.ends_at}
+          timezone={timezone}
+          title={`${live ? 'Class now' : 'Next class'}: ${next.title}`}
+          lessonLink={next.link ?? undefined}
+          location={next.location}
+          note={next.class_session ? next.description : undefined}
+          rescheduled={next.class_session?.rescheduled}
+        />
+      )}
+    </>
   )
 }
 

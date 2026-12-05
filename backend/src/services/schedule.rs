@@ -20,12 +20,13 @@ pub struct ClassOverride {
     pub location: Option<String>,
     pub meeting_url: Option<String>,
     pub note: String,
+    pub cancelled: bool,
 }
 
 /// Overrides of a course, keyed by (week number, course day).
 pub async fn overrides(pool: &SqlitePool, course_id: &str) -> AppResult<HashMap<(i64, i64), ClassOverride>> {
     let rows: Vec<ClassOverride> = sqlx::query_as(
-        "SELECT week_number, day_number, date, start_time, end_time, location, meeting_url, note FROM class_overrides WHERE course_id = ?",
+        "SELECT week_number, day_number, date, start_time, end_time, location, meeting_url, note, cancelled FROM class_overrides WHERE course_id = ?",
     )
     .bind(course_id)
     .fetch_all(pool)
@@ -42,7 +43,10 @@ pub struct Class {
     /// Link set for this one class; it wins over lesson and weekly links.
     pub meeting_url: Option<String>,
     pub note: String,
+    /// Moved or changed, and still taking place.
     pub rescheduled: bool,
+    /// Called off; `note` says why. Show no join link and take no attendance.
+    pub cancelled: bool,
 }
 
 /// Applies a class's override, if any, to its weekly slot.
@@ -59,14 +63,16 @@ pub fn class(start_date: Option<NaiveDate>, week_number: i64, slot: &ScheduleSlo
         (Some(d), Some(t)) => Some(class_times(d, t, end.and_then(parse_time), tz)),
         _ => None,
     };
+    let cancelled = change.is_some_and(|c| c.cancelled);
     Class {
         date,
         starts: times.map(|(s, _)| s),
         ends: times.and_then(|(_, e)| e),
         location: change.and_then(|c| c.location.clone()).unwrap_or_else(|| slot.location.clone()),
-        meeting_url: change.and_then(|c| c.meeting_url.clone()),
+        meeting_url: change.filter(|c| !c.cancelled).and_then(|c| c.meeting_url.clone()),
         note: change.map(|c| c.note.clone()).unwrap_or_default(),
-        rescheduled: change.is_some(),
+        rescheduled: change.is_some() && !cancelled,
+        cancelled,
     }
 }
 

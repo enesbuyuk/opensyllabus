@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from 'date-fns'
-import { CalendarCheck, CalendarDays, NotebookPen, ChevronLeft, ChevronRight, Plus, Repeat, Trash2, Video } from 'lucide-react'
+import { Ban, CalendarCheck, CalendarDays, NotebookPen, ChevronLeft, ChevronRight, Plus, Repeat, Trash2, Video } from 'lucide-react'
 import * as React from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
@@ -430,7 +430,8 @@ function EntryChip({ e, onEdit, onMove }: { e: CalendarEntry; onEdit?: (e: Calen
     <>
       <span className={cn('size-1.5 shrink-0 rounded-full', KIND_STYLE[e.kind].dot)} />
       {!e.all_day && <span className="shrink-0 text-muted-foreground tabular-nums">{formatTime(e.starts_at, timezone)}</span>}
-      <span className="truncate">{e.title}</span>
+      <span className={cn('truncate', e.class_session?.cancelled && 'text-muted-foreground line-through')}>{e.title}</span>
+      {e.class_session?.cancelled && <Ban className="size-2.5 shrink-0 text-destructive" aria-label="Cancelled" />}
       {e.series && <Repeat className="size-2.5 shrink-0 text-muted-foreground" aria-label="Repeats" />}
       {e.takes_attendance && <CalendarCheck className="size-2.5 shrink-0 text-muted-foreground" aria-label="Takes attendance" />}
       {isSafeMeetingUrl(e.meeting_url) && <Video className="size-2.5 shrink-0 text-primary" aria-label="Online class" />}
@@ -590,11 +591,11 @@ export function CalendarPage() {
                       <span className="w-12 shrink-0 text-xs text-muted-foreground tabular-nums">{e.all_day ? 'All day' : formatTime(e.starts_at, timezone)}</span>
                       <div className="min-w-0 flex-1">
                         {e.link ? (
-                          <Link to={e.link} className="truncate text-sm font-medium hover:underline">
+                          <Link to={e.link} className={cn('truncate text-sm font-medium hover:underline', e.class_session?.cancelled && 'text-muted-foreground line-through')}>
                             {e.title}
                           </Link>
                         ) : (
-                          <div className="truncate text-sm font-medium">{e.title}</div>
+                          <div className={cn('truncate text-sm font-medium', e.class_session?.cancelled && 'text-muted-foreground line-through')}>{e.title}</div>
                         )}
                         <div className="truncate text-xs text-muted-foreground">
                           {e.course_title}
@@ -604,6 +605,7 @@ export function CalendarPage() {
                         </div>
                       </div>
                       {isSafeMeetingUrl(e.meeting_url) && classPhase(e.starts_at, e.ends_at) !== 'ended' && <JoinClassButton url={e.meeting_url} size="sm" />}
+                      {e.class_session?.cancelled && <Badge variant="destructive">Cancelled</Badge>}
                       {e.class_session?.rescheduled && <Badge variant="warning">Changed</Badge>}
                       <Badge variant={KIND_STYLE[e.kind].badge}>{CALENDAR_KIND_LABELS[e.kind]}</Badge>
                       {isAdmin && e.class_session && (

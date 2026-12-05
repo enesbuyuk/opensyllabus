@@ -51,6 +51,7 @@ export function LiveClassCard({
   location,
   note,
   rescheduled,
+  cancelled,
   className,
 }: {
   url: string | null
@@ -63,10 +64,12 @@ export function LiveClassCard({
   note?: string
   /** This week's class was moved or changed. */
   rescheduled?: boolean
+  /** This week's class is called off; the note says why. */
+  cancelled?: boolean
   className?: string
 }) {
-  const phase = classPhase(startsAt, endsAt)
-  if (!isSafeMeetingUrl(url) && phase === 'unscheduled' && !rescheduled) return null
+  const phase = cancelled ? 'unscheduled' : classPhase(startsAt, endsAt)
+  if (!isSafeMeetingUrl(url) && phase === 'unscheduled' && !rescheduled && !cancelled) return null
   const when = startsAt ? `${formatDateTime(startsAt, timezone, { weekday: 'short' })}${endsAt ? `–${formatTime(endsAt, timezone)}` : ''}` : null
   return (
     <div className={cn('flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs sm:flex-row sm:items-center', phase === 'live' && 'border-primary/50 bg-primary-soft', className)}>
@@ -76,12 +79,13 @@ export function LiveClassCard({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-base font-semibold">{title ?? 'Live class'}</span>
+          {cancelled && <Badge variant="destructive">Cancelled</Badge>}
           {rescheduled && <Badge variant="warning">Changed</Badge>}
           {phase === 'live' && <Badge>Live now</Badge>}
           {phase === 'ended' && <Badge variant="neutral">Ended</Badge>}
         </div>
         <div className="mt-0.5 text-[13px] text-muted-foreground">
-          {when ?? 'Time not scheduled yet'}
+          <span className={cn(cancelled && 'line-through')}>{when ?? 'Time not scheduled yet'}</span>
           {location && <> · {location}</>}
           {isSafeMeetingUrl(url) && host(url) && <> · {host(url)}</>}
           {lessonLink && (
@@ -95,7 +99,7 @@ export function LiveClassCard({
         </div>
         {note && <div className="mt-1 text-[13px]">{note}</div>}
       </div>
-      {isSafeMeetingUrl(url) ? (
+      {cancelled ? null : isSafeMeetingUrl(url) ? (
         <JoinClassButton url={url} className="shrink-0" />
       ) : (
         <span className="text-[13px] text-muted-foreground">No class link yet</span>

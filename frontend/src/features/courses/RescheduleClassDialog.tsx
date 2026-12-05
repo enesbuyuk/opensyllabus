@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { RotateCcw } from 'lucide-react'
+import { Ban, RotateCcw } from 'lucide-react'
 import * as React from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { coursesApi } from '@/api/endpoints'
 import { Field } from '@/components/form'
 import { ErrorState } from '@/components/page'
+import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -31,19 +32,24 @@ function Form({ target, detail, onDone }: { target: ClassTarget; detail: ClassDe
     location: current.location,
     meeting_url: current.meeting_url ?? '',
     note: detail.note,
+    cancelled: detail.cancelled,
   })
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const [confirming, setConfirming] = React.useState(false)
+  const set = (k: Exclude<keyof typeof form, 'cancelled'>) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const save = useMutation({
-    mutationFn: (reset: boolean) =>
-      reset
+    mutationFn: (action: 'save' | 'cancel' | 'reset') =>
+      action === 'reset'
         ? coursesApi.resetClass(target.courseId, target.week, target.day)
-        : coursesApi.rescheduleClass(target.courseId, target.week, target.day, form),
-    onSuccess: (_, reset) => {
-      for (const key of ['attendance', 'calendar', 'lesson', 'meeting-notes']) qc.invalidateQueries({ queryKey: [key] })
-      toast.success(reset ? 'Back on the weekly schedule' : 'Class updated')
+        : coursesApi.rescheduleClass(target.courseId, target.week, target.day, action === 'cancel' ? { ...form, cancelled: true } : form),
+    onSuccess: (_, action) => {
+      for (const key of ['attendance', 'calendar', 'lesson', 'meeting-notes', 'report', 'dashboard']) qc.invalidateQueries({ queryKey: [key] })
+      toast.success(action === 'reset' ? 'Back on the weekly schedule' : action === 'cancel' ? 'Class cancelled' : 'Class updated')
       onDone()
     },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => {
+      setConfirming(false)
+      toast.error(errorMessage(e))
+    },
   })
   const usual = [
     scheduled.date ? formatPlainDate(scheduled.date, { weekday: 'short' }) : null,
@@ -58,9 +64,12 @@ function Form({ target, detail, onDone }: { target: ClassTarget; detail: ClassDe
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate(false)
+        save.mutate('save')
       }}
     >
+      {detail.cancelled && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px]">This class is cancelled. Restoring it puts it back on the weekly schedule.</div>
+      )}
       <p className="text-[13px] text-muted-foreground">
         Weekly schedule: {usual}. Times are in {detail.timezone}.
       </p>
@@ -85,17 +94,32 @@ function Form({ target, detail, onDone }: { target: ClassTarget; detail: ClassDe
         <Input id="cls-note" maxLength={500} placeholder="For example: moved because of the holiday" value={form.note} onChange={set('note')} />
       </Field>
       <DialogFooter className="sm:justify-between">
-        {detail.rescheduled ? (
-          <Button type="button" variant="ghost" onClick={() => save.mutate(true)} disabled={save.isPending}>
-            <RotateCcw /> Reset to weekly schedule
-          </Button>
-        ) : (
-          <span />
-        )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {!detail.cancelled && (
+            <Button type="button" variant="ghost" className="text-destructive" onClick={() => setConfirming(true)} disabled={save.isPending}>
+              <Ban /> Cancel this class
+            </Button>
+          )}
+          {(detail.rescheduled || detail.cancelled) && (
+            <Button type="button" variant="ghost" onClick={() => save.mutate('reset')} disabled={save.isPending}>
+              <RotateCcw /> {detail.cancelled ? 'Restore class' : 'Reset to weekly schedule'}
+            </Button>
+          )}
+        </div>
         <Button type="submit" loading={save.isPending}>
-          Save this class
+          {detail.cancelled ? 'Save note' : 'Save this class'}
         </Button>
       </DialogFooter>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Cancel this class?"
+        description={form.note ? `Students see it as cancelled, with your note: “${form.note}”` : 'Students see it as cancelled. To tell them why, close this and fill in “Note for students” first.'}
+        confirmLabel="Cancel class"
+        destructive
+        loading={save.isPending}
+        onConfirm={() => save.mutate('cancel')}
+      />
     </form>
   )
 }
@@ -112,7 +136,7 @@ function Body({ target, onDone }: { target: ClassTarget; onDone: () => void }) {
   return <Form target={target} detail={q.data} onDone={onDone} />
 }
 
-/** Moves, retimes or relocates a single class without changing the weekly schedule. */
+/** Moves, retimes, relocates or cancels a single class without changing the weekly schedule. */
 export function RescheduleClassDialog({ target, onClose }: { target: ClassTarget | null; onClose: () => void }) {
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>

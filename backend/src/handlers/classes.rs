@@ -1,4 +1,4 @@
-//! One-off changes to a single class: another date, time, place or link for that week only.
+//! One-off changes to a single class: another date, time, place or link, or no class, for that week only.
 
 use axum::{
     extract::{Path, State},
@@ -70,7 +70,8 @@ impl Target {
             timezone: self.timezone.clone(),
             scheduled,
             current,
-            rescheduled: change.is_some(),
+            rescheduled: change.is_some_and(|c| !c.cancelled),
+            cancelled: change.is_some_and(|c| c.cancelled),
             note: change.map(|c| c.note.clone()).unwrap_or_default(),
         })
     }
@@ -112,7 +113,7 @@ pub async fn get(State(state): State<AppState>, admin: AdminUser, Path((id, week
     Ok(json(t.detail(&state).await?))
 }
 
-/// Sets this one class's date, time, place and link; the weekly schedule is left alone.
+/// Sets this one class's date, time, place and link, or cancels it; the weekly schedule is left alone.
 #[utoipa::path(put, path = "/api/v1/courses/{id}/classes/{week}/{day}", tag = "courses",
     params(("id" = String, Path), ("week" = i64, Path), ("day" = i64, Path)), request_body = ClassChange,
     responses((status = 200, body = ClassDetail)))]
@@ -156,18 +157,32 @@ pub async fn reschedule(
     let end_time = end_time.filter(|_| retimed);
     let location = Some(location).filter(|l| *l != t.slot.location);
     let meeting_url = meeting_url.filter(|u| Some(u) != t.slot.meeting_url.as_ref());
-    let unchanged = date.is_none() && !retimed && location.is_none() && meeting_url.is_none() && note.is_empty();
+    let unchanged = date.is_none() && !retimed && location.is_none() && meeting_url.is_none() && note.is_empty() && !req.cancelled;
 
-    let before = t.detail(&state).await?.current.date;
+    let previous = t.detail(&state).await?;
+    let cancelling = req.cancelled && !previous.cancelled;
+    if cancelling {
+        // Marks of a class that did not happen would keep counting toward attendance and completion.
+        let marked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM attendance WHERE course_id = ? AND week_number = ? AND day_number = ?")
+            .bind(&t.course.id)
+            .bind(week)
+            .bind(day)
+            .fetch_one(&state.pool)
+            .await?;
+        if marked > 0 {
+            return Err(AppError::Conflict("Attendance is already taken for this class; clear it before cancelling".into()));
+        }
+    }
+    let before = previous.current.date;
     if unchanged {
         t.remove(&state).await?;
     } else {
         sqlx::query(
-            "INSERT INTO class_overrides (course_id, week_number, day_number, date, start_time, end_time, location, meeting_url, note, updated_by, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO class_overrides (course_id, week_number, day_number, date, start_time, end_time, location, meeting_url, note, cancelled, updated_by, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(course_id, week_number, day_number) DO UPDATE SET date = excluded.date, start_time = excluded.start_time,
                end_time = excluded.end_time, location = excluded.location, meeting_url = excluded.meeting_url, note = excluded.note,
-               updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+               cancelled = excluded.cancelled, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
         )
         .bind(&t.course.id)
         .bind(week)
@@ -178,6 +193,7 @@ pub async fn reschedule(
         .bind(&location)
         .bind(&meeting_url)
         .bind(&note)
+        .bind(req.cancelled)
         .bind(&admin.id)
         .bind(now())
         .execute(&state.pool)
@@ -188,7 +204,7 @@ pub async fn reschedule(
     audit::log(
         &state.pool,
         Some(&admin.id),
-        "course.class.reschedule",
+        if cancelling { "course.class.cancel" } else { "course.class.reschedule" },
         "course",
         Some(&t.course.id),
         serde_json::json!({ "week": week, "day": day, "date": after.current.date, "start": after.current.start_time, "location": after.current.location }),

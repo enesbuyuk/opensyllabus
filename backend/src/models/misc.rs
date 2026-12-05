@@ -221,6 +221,8 @@ pub struct ClassRef {
     pub day_number: i64,
     /// Moved or changed from the weekly schedule; the entry's description holds the note.
     pub rescheduled: bool,
+    /// Called off; the entry's description holds the reason.
+    pub cancelled: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]

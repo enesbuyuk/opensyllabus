@@ -24,6 +24,8 @@ pub struct ClassDetail {
     /// What applies to this class, including any change.
     pub current: ClassValues,
     pub rescheduled: bool,
+    /// This class is called off.
+    pub cancelled: bool,
     pub note: String,
 }
 
@@ -38,4 +40,7 @@ pub struct ClassChange {
     pub meeting_url: Option<String>,
     #[serde(default)]
     pub note: String,
+    /// Calls the class off; the note tells students why.
+    #[serde(default)]
+    pub cancelled: bool,
 }

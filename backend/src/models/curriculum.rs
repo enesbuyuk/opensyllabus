@@ -143,6 +143,8 @@ pub struct LessonDetail {
     pub class_location: String,
     /// This week's class was moved or changed; `class_note` says why.
     pub class_rescheduled: bool,
+    /// This week's class is called off; `class_note` says why.
+    pub class_cancelled: bool,
     pub class_note: String,
 }
 

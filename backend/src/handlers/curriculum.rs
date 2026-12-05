@@ -672,7 +672,8 @@ pub async fn get_lesson(State(state): State<AppState>, user: AuthUser, Path(id):
         .as_ref()
         .and_then(|c| c.meeting_url.clone())
         .or_else(|| lesson.meeting_url.clone())
-        .or_else(|| slot.and_then(|s| s.meeting_url.clone()));
+        .or_else(|| slot.and_then(|s| s.meeting_url.clone()))
+        .filter(|_| !class.as_ref().is_some_and(|c| c.cancelled));
 
     Ok(json(LessonDetail {
         class_meeting_url,
@@ -680,6 +681,7 @@ pub async fn get_lesson(State(state): State<AppState>, user: AuthUser, Path(id):
         class_ends_at: class.as_ref().and_then(|c| c.ends).map(fmt_ts),
         class_location: class.as_ref().map(|c| c.location.clone()).unwrap_or_default(),
         class_rescheduled: class.as_ref().is_some_and(|c| c.rescheduled),
+        class_cancelled: class.as_ref().is_some_and(|c| c.cancelled),
         class_note: class.map(|c| c.note).unwrap_or_default(),
         course_id: course.id,
         week_number: week.week_number,
