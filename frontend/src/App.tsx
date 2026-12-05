@@ -40,6 +40,7 @@ const GradebookPage = lazy(() => import('@/pages/admin/GradebookPage'), 'Gradebo
 const AttendancePage = lazy(() => import('@/pages/admin/AttendancePage'), 'AttendancePage')
 const ActivityLogPage = lazy(() => import('@/pages/admin/ActivityLogPage'), 'ActivityLogPage')
 const AnalyticsPage = lazy(() => import('@/pages/admin/AnalyticsPage'), 'AnalyticsPage')
+const ReportsPage = lazy(() => import('@/pages/admin/ReportsPage'), 'ReportsPage')
 
 function FullScreenLoader() {
   return (
@@ -114,6 +115,7 @@ export function App() {
                       <Route path="reviews" element={<ReviewsPage />} />
                       <Route path="gradebook" element={<GradebookPage />} />
                       <Route path="attendance" element={<AttendancePage />} />
+                      <Route path="reports" element={<ReportsPage />} />
                       <Route path="analytics" element={<AnalyticsPage />} />
                       <Route path="activity" element={<ActivityLogPage />} />
                     </Route>

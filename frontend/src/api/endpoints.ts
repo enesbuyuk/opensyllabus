@@ -51,6 +51,7 @@ export const coursesApi = {
   progress: (id: string) => api.get<T.StudentProgressRow[]>(`/courses/${id}/progress`),
   studentProgress: (id: string, studentId: string) => api.get<T.CourseProgress>(`/courses/${id}/students/${studentId}/progress`),
   gradebook: (id: string, q?: { week_id?: string }) => api.get<T.Gradebook>(`/courses/${id}/gradebook`, q),
+  report: (id: string) => api.get<T.CourseReport>(`/courses/${id}/report`),
   attendance: (id: string) => api.get<T.CourseAttendance>(`/courses/${id}/attendance`),
   markAttendance: (id: string, body: { key: string; records: { student_id: string; status: T.AttendanceStatus | null }[] }) =>
     api.put<T.CourseAttendance>(`/courses/${id}/attendance`, body),

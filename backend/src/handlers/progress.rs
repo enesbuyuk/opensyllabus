@@ -223,7 +223,7 @@ pub async fn gradebook(
     Ok(json(build_gradebook(&state, &course.id, &q).await?))
 }
 
-fn csv_field(s: &str) -> String {
+pub(crate) fn csv_field(s: &str) -> String {
     // Quote everything and neutralize spreadsheet formula injection.
     let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
     format!("\"{}\"", s.replace('"', "\"\""))

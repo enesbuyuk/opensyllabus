@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarCheck,
   CalendarDays,
+  ClipboardList,
   ClipboardCheck,
   FolderOpen,
   GraduationCap,
@@ -44,6 +45,7 @@ export const ADMIN_NAV: NavItem[] = [
   { label: 'Submission Reviews', to: '/admin/reviews', icon: ClipboardCheck },
   { label: 'Gradebook', to: '/admin/gradebook', icon: Sheet },
   { label: 'Attendance', to: '/admin/attendance', icon: CalendarCheck },
+  { label: 'Student Reports', to: '/admin/reports', icon: ClipboardList },
   { label: 'Analytics', to: '/admin/analytics', icon: BarChart3 },
   { label: 'Activity Log', to: '/admin/activity', icon: ScrollText },
 ]

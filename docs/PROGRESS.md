@@ -43,6 +43,17 @@ This is intentional: it reflects how much of the *available* work is done.
 - With a rubric, the score is the sum of the criterion scores, each bounded by its maximum. Rubric
   maxima must add up to the assignment's maximum grade.
 
+## Student reports
+
+The instructor's report lists every enrolled student with the figures above. **Missing** there means a
+countable assignment past its due date with nothing handed in, a saved draft included (the gradebook
+shows such a draft as *Draft*). A student is flagged as needing attention when work is missing,
+attendance is below 70 %, the average grade is below 50 %, or they never signed in or have not for 14 days.
+Deactivated accounts are listed but never flagged. Lessons and assignments are the countable ones;
+attendance lists classes and events that have started or already have records. PDF exports contain
+only returned scores and feedback. A single student's PDF also leaves out the attention flags, so it can
+be handed to that student; the class PDF is for the instructor.
+
 ## Week states on the timeline
 
 | State | Rule |

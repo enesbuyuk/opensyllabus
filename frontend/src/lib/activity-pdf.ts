@@ -1,18 +1,9 @@
 // Activity log PDF export. Loaded on demand: jsPDF and the embedded font only download when someone exports.
-import regularUrl from 'dejavu-fonts-ttf/ttf/DejaVuSansCondensed.ttf?url'
-import boldUrl from 'dejavu-fonts-ttf/ttf/DejaVuSansCondensed-Bold.ttf?url'
-import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import { auditActionLabel, auditDetails } from '@/lib/labels'
+import { createPdf } from '@/lib/pdf'
 import { formatDateTime } from '@/lib/utils'
 import type { AuditLog } from '@/types/api'
-
-async function fontBase64(url: string) {
-  const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer())
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
-}
 
 export interface ActivityPdfOptions {
   entries: AuditLog[]
@@ -26,13 +17,7 @@ export interface ActivityPdfOptions {
 }
 
 export async function downloadActivityPdf({ entries, timezone, platformName, filters, total, filename }: ActivityPdfOptions) {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
-  // DejaVu covers Turkish and other non-Latin-1 letters that the built-in PDF fonts lack.
-  const [regular, bold] = await Promise.all([fontBase64(regularUrl), fontBase64(boldUrl)])
-  doc.addFileToVFS('DejaVuSansCondensed.ttf', regular)
-  doc.addFont('DejaVuSansCondensed.ttf', 'DejaVu', 'normal')
-  doc.addFileToVFS('DejaVuSansCondensed-Bold.ttf', bold)
-  doc.addFont('DejaVuSansCondensed-Bold.ttf', 'DejaVu', 'bold')
+  const doc = await createPdf('landscape')
 
   const margin = 36
   const pageWidth = doc.internal.pageSize.getWidth()

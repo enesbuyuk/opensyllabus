@@ -1,4 +1,4 @@
-import type { AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, Recurrence, RecurrenceFreq, ResourceKind, StudentAssignmentState, SubmissionStatus } from '@/types/api'
+import type { AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, Recurrence, RecurrenceFreq, ReportLesson, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
 import { formatPlainDate } from './utils'
 
 export const ASSIGNMENT_KIND_LABELS: Record<AssignmentKind, string> = {
@@ -162,4 +162,26 @@ export function auditDetails(details: string): [string, string][] {
   return Object.entries(parsed as Record<string, unknown>)
     .filter(([, v]) => v !== null && v !== undefined && v !== '')
     .map(([k, v]) => [k.replaceAll('_', ' '), typeof v === 'object' ? JSON.stringify(v) : String(v)])
+}
+
+/** Limits behind the "needs attention" flags on student reports. */
+export const REPORT_LIMITS = { attendance: 70, grade: 50, inactiveDays: 14 }
+
+/** Why a student needs the instructor's attention; empty when nothing stands out. */
+export function reportFlags(s: StudentReport, now = Date.now()): string[] {
+  if (!s.is_active) return []
+  const flags: string[] = []
+  if (s.assignments_missing > 0) flags.push(`${s.assignments_missing} missing`)
+  if (s.attendance.rate_percent != null && s.attendance.rate_percent < REPORT_LIMITS.attendance) flags.push('Low attendance')
+  if (s.average_grade_percent != null && s.average_grade_percent < REPORT_LIMITS.grade) flags.push('Low grades')
+  if (!s.last_login_at) flags.push('Never signed in')
+  else if (now - new Date(s.last_login_at).getTime() > REPORT_LIMITS.inactiveDays * 864e5) flags.push('Not seen lately')
+  return flags
+}
+
+/** Lessons of a report grouped by course week, in week order. */
+export function lessonsByWeek(lessons: ReportLesson[]): [number, ReportLesson[]][] {
+  const weeks = new Map<number, ReportLesson[]>()
+  for (const l of lessons) weeks.set(l.week_number, [...(weeks.get(l.week_number) ?? []), l])
+  return [...weeks.entries()].sort((a, b) => a[0] - b[0])
 }

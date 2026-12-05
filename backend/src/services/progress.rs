@@ -102,6 +102,8 @@ pub struct CourseProgress {
     /// Not yet submitted (not started, draft or revision requested).
     pub assignments_pending: i64,
     pub assignments_late: i64,
+    /// Past due with nothing handed in (no work, or only a saved draft).
+    pub assignments_missing: i64,
     pub completion_percent: f64,
     pub lesson_percent: f64,
     pub assignment_percent: f64,
@@ -125,6 +127,7 @@ struct AssignmentRow {
     week_id: Option<String>,
     status: String,
     publish_at: Option<String>,
+    due_at: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -155,7 +158,7 @@ impl CourseData {
                 .fetch_all(pool)
                 .await?;
         let assignments: Vec<AssignmentRow> =
-            sqlx::query_as("SELECT id, title, week_id, status, publish_at FROM assignments WHERE course_id = ?")
+            sqlx::query_as("SELECT id, title, week_id, status, publish_at, due_at FROM assignments WHERE course_id = ?")
                 .bind(&course.id)
                 .fetch_all(pool)
                 .await?;
@@ -173,6 +176,14 @@ impl CourseData {
 
     fn countable_assignments(&self, now: &str) -> Vec<&AssignmentRow> {
         self.assignments.iter().filter(|a| a.status == "published" && a.publish_at.as_deref().is_none_or(|p| p <= now)).collect()
+    }
+
+    /// Ids of the lessons and assignments that count toward progress right now.
+    pub fn countable_ids(&self, today: &str, now: &str) -> (HashSet<&str>, HashSet<&str>) {
+        let open = self.open_week_ids(today);
+        let lessons = self.countable_lessons(&open).into_iter().map(|l| l.id.as_str()).collect();
+        let assignments = self.countable_assignments(now).into_iter().map(|a| a.id.as_str()).collect();
+        (lessons, assignments)
     }
 
     pub async fn student_progress(&self, pool: &SqlitePool, student_id: &str, today: &str, now: &str) -> AppResult<CourseProgress> {
@@ -212,7 +223,12 @@ impl CourseData {
         let mut awaiting = 0;
         let mut pending = 0;
         let mut late = 0;
+        let mut missing = 0;
         for a in &assignments {
+            let handed_in = subs.get(a.id.as_str()).is_some_and(|s| !matches!(s.status.as_str(), "draft" | "not_started"));
+            if !handed_in && a.due_at.as_deref().is_some_and(|d| d < now) {
+                missing += 1;
+            }
             match subs.get(a.id.as_str()) {
                 Some(s) if matches!(s.status.as_str(), "submitted" | "under_review") => {
                     awaiting += 1;
@@ -313,6 +329,7 @@ impl CourseData {
             assignments_awaiting_review: awaiting,
             assignments_pending: pending,
             assignments_late: late,
+            assignments_missing: missing,
             completion_percent: percent(lessons_completed + assignments_completed, lessons_total + assignments_total),
             lesson_percent: percent(lessons_completed, lessons_total),
             assignment_percent: percent(assignments_completed, assignments_total),

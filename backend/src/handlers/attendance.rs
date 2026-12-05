@@ -134,7 +134,7 @@ async fn records(
     Ok(rows.into_iter().filter(|r| r.key.starts_with("class:") || keys.contains(r.key.as_str())).collect())
 }
 
-async fn course_attendance(state: &AppState, course: &Course) -> AppResult<CourseAttendance> {
+pub(crate) async fn course_attendance(state: &AppState, course: &Course) -> AppResult<CourseAttendance> {
     let students: Vec<UserSummary> = sqlx::query_as(
         "SELECT u.id, u.name, u.email FROM users u JOIN course_enrollments e ON e.user_id = u.id
          WHERE e.course_id = ? AND u.role = 'student' AND u.is_active = 1 ORDER BY u.name COLLATE NOCASE",

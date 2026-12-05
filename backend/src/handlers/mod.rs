@@ -16,6 +16,7 @@ pub mod health;
 pub mod meeting_notes;
 pub mod notifications;
 pub mod progress;
+pub mod reports;
 pub mod resources;
 pub mod router;
 pub mod search;

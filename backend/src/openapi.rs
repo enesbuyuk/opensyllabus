@@ -36,6 +36,7 @@ use crate::handlers::*;
         attendance::get, attendance::mark, attendance::mine,
         classes::get, classes::reschedule, classes::reset,
         progress::my_progress, progress::course_progress, progress::student_progress, progress::gradebook, progress::gradebook_csv,
+        reports::report, reports::report_csv,
         dashboard::dashboard, analytics::analytics, search::search,
         settings::get, settings::update, settings::audit_logs, settings::search_audit_logs, settings::audit_actors,
     ),

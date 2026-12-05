@@ -565,6 +565,7 @@ export interface CourseProgress {
   assignments_awaiting_review: number
   assignments_pending: number
   assignments_late: number
+  assignments_missing: number
   completion_percent: number
   lesson_percent: number
   assignment_percent: number
@@ -675,6 +676,69 @@ export interface AdminDashboard {
 }
 
 export type Dashboard = StudentDashboard | AdminDashboard
+
+export interface StudentReport {
+  student: UserSummary
+  is_active: boolean
+  last_login_at: string | null
+  completion_percent: number
+  lesson_percent: number
+  lessons_completed: number
+  lessons_total: number
+  assignments_completed: number
+  assignments_total: number
+  assignments_awaiting_review: number
+  assignments_missing: number
+  assignments_late: number
+  average_grade_percent: number | null
+  attendance: AttendanceSummary
+}
+
+export interface ReportLesson {
+  id: string
+  week_number: number
+  day_number: number
+  title: string
+}
+
+export interface ReportAssignment {
+  id: string
+  title: string
+  week_number: number | null
+  due_at: string | null
+  max_grade: number
+}
+
+export interface ReportWork {
+  state: StudentAssignmentState | 'missing'
+  is_late: boolean
+  attempt: number
+  submitted_at: string | null
+  score: number | null
+  /** The score has been returned to the student. */
+  released: boolean
+  /** Returned feedback, oldest first. */
+  feedback: string[]
+}
+
+export interface StudentDetail extends StudentReport {
+  /** Lesson id to completion time. */
+  completed_lessons: Record<string, string>
+  /** Assignment id to the student's work. */
+  work: Record<string, ReportWork>
+  /** Attendance session key to status. */
+  marks: Record<string, AttendanceStatus>
+}
+
+export interface CourseReport {
+  course_id: string
+  course_title: string
+  lessons: ReportLesson[]
+  assignments: ReportAssignment[]
+  /** Classes and events that have started or already have attendance. */
+  sessions: AttendanceSession[]
+  students: StudentDetail[]
+}
 
 export interface Analytics {
   course_id: string | null
