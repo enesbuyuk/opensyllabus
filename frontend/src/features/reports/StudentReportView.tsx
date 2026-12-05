@@ -1,11 +1,16 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, CalendarCheck, Star, TrendingUp } from 'lucide-react'
 import type * as React from 'react'
 import { Link } from 'react-router'
+import { toast } from 'sonner'
+import { curriculumApi } from '@/api/endpoints'
 import { StatCard } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ATTENDANCE_LABELS, ATTENDANCE_STYLE, attendanceSessionLabel, lessonsByWeek, reportFlags, STATE_LABELS } from '@/lib/labels'
+import { errorMessage } from '@/lib/errors'
+import { ATTENDANCE_LABELS, ATTENDANCE_STYLE, attendanceSessionLabel, COMPLETION_NOTES, lessonsByWeek, reportFlags, STATE_LABELS } from '@/lib/labels'
 import { cn, formatDate, formatDateTime, formatScore } from '@/lib/utils'
 import type { CourseReport, StudentDetail } from '@/types/api'
 
@@ -20,6 +25,28 @@ function Block({ title, description, empty, children }: { title: string; descrip
       </CardHeader>
       <CardContent className="px-0">{empty ? <p className="px-5 text-sm text-muted-foreground">{empty}</p> : children}</CardContent>
     </Card>
+  )
+}
+
+/** Lets the instructor record or remove a completion. Attendance completions follow the attendance page. */
+function CompletionToggle({ courseId, studentId, lessonId, title, done }: { courseId: string; studentId: string; lessonId: string; title: string; done: boolean }) {
+  const qc = useQueryClient()
+  const save = useMutation({
+    mutationFn: async () => {
+      if (done) await curriculumApi.uncompleteForStudent(courseId, studentId, lessonId)
+      else await curriculumApi.completeForStudent(courseId, studentId, lessonId)
+    },
+    onSuccess: async () => {
+      for (const key of ['progress', 'gradebook', 'analytics', 'dashboard']) qc.invalidateQueries({ queryKey: [key] })
+      await qc.invalidateQueries({ queryKey: ['report', courseId] })
+      toast.success(done ? 'Completion removed' : 'Marked as completed')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <Button variant={done ? 'ghost' : 'outline'} size="sm" onClick={() => save.mutate()} loading={save.isPending} aria-label={`${done ? 'Remove completion' : 'Mark completed'}: ${title}`}>
+      {done ? 'Undo' : 'Mark completed'}
+    </Button>
   )
 }
 
@@ -91,7 +118,7 @@ export function StudentReportView({ report, student: s, timezone }: { report: Co
         </Table>
       </Block>
 
-      <Block title="Lessons" description="Completion of every published lesson, by week" empty={report.lessons.length ? undefined : 'No published lessons.'}>
+      <Block title="Lessons" description="Completion of every published lesson, by week. You can mark lessons completed for this student." empty={report.lessons.length ? undefined : 'No published lessons.'}>
         <div className="divide-y">
           {lessonsByWeek(report.lessons).map(([week, lessons]) => (
             <div key={week} className="grid gap-2 px-5 py-3 sm:grid-cols-[7rem_1fr]">
@@ -102,16 +129,22 @@ export function StudentReportView({ report, student: s, timezone }: { report: Co
                 </span>
               </div>
               <ul className="space-y-1">
-                {lessons.map((l) => (
-                  <li key={l.id} className="flex items-baseline justify-between gap-3 text-sm">
-                    <Link to={`/lessons/${l.id}`} className="min-w-0 truncate hover:underline">
-                      {l.title}
-                    </Link>
-                    <span className={cn('shrink-0 text-xs', s.completed_lessons[l.id] ? 'text-success' : 'text-muted-foreground')}>
-                      {s.completed_lessons[l.id] ? `Completed ${formatDate(s.completed_lessons[l.id], timezone)}` : 'Not completed'}
-                    </span>
-                  </li>
-                ))}
+                {lessons.map((l) => {
+                  const done = s.completed_lessons[l.id]
+                  return (
+                    <li key={l.id} className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+                      <Link to={`/lessons/${l.id}`} className="min-w-0 flex-1 truncate hover:underline">
+                        {l.title}
+                      </Link>
+                      <span className={cn('text-xs', done ? 'text-success' : 'text-muted-foreground')}>
+                        {done ? `Completed ${formatDate(done.at, timezone)} ${COMPLETION_NOTES[done.source]}` : 'Not completed'}
+                      </span>
+                      <span className="flex w-32 justify-end">
+                        {done?.source !== 'attendance' && <CompletionToggle courseId={report.course_id} studentId={s.student.id} lessonId={l.id} title={l.title} done={!!done} />}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ))}

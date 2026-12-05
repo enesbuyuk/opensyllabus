@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod audit;
 pub mod background;
+pub mod completion;
 pub mod curriculum;
 pub mod groups;
 pub mod notifications;

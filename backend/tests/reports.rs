@@ -75,7 +75,7 @@ async fn report_summarises_every_student_for_instructors_only() {
     assert!(of(&bob)["last_login_at"].is_string());
 
     assert_eq!(r.body["lessons"].as_array().unwrap().len(), 2, "draft lessons are left out");
-    assert!(of(&ada)["completed_lessons"][&lessons[0]].is_string());
+    assert_eq!(of(&ada)["completed_lessons"][&lessons[0]]["source"], "student");
     assert_eq!(of(&ada)["work"][&ids[0]]["state"], "graded");
     assert_eq!(of(&ada)["work"][&ids[0]]["score"], 80.0);
     assert_eq!(of(&bob)["work"][&ids[1]]["state"], "missing");

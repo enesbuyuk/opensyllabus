@@ -24,7 +24,7 @@ use crate::{
         misc::CalendarEvent,
         user::UserSummary,
     },
-    services::{audit, schedule},
+    services::{audit, completion, schedule},
     util::{fmt_ts, now},
     AppState,
 };
@@ -240,6 +240,9 @@ pub async fn mark(
                 q.execute(&mut *tx).await?;
             }
         }
+    }
+    if let (None, Some(week), Some(day)) = (&session.event_id, session.week_number, session.day_number) {
+        completion::sync_class(&mut tx, &course.id, week, day).await?;
     }
     tx.commit().await?;
     audit::log(

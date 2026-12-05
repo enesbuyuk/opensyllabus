@@ -53,6 +53,8 @@ pub struct Lesson {
     pub updated_at: String,
     /// Live class link for this lesson's session; overrides the schedule slot's link.
     pub meeting_url: Option<String>,
+    /// Students marked present or late at this lesson's class complete it automatically.
+    pub complete_on_attendance: bool,
 }
 
 /// Student-facing week state on the curriculum timeline.
@@ -125,6 +127,8 @@ pub struct LessonDetail {
     pub week_status: String,
     pub completed: bool,
     pub completed_at: Option<String>,
+    /// Who recorded the completion: `student`, `instructor` or `attendance`.
+    pub completed_by: Option<String>,
     pub prerequisites: Vec<LessonRef>,
     pub prerequisites_met: bool,
     pub resources: Vec<super::misc::Resource>,
@@ -229,7 +233,14 @@ pub struct UpdateLessonRequest {
     pub objectives: Option<Vec<String>>,
     pub estimated_minutes: Option<i64>,
     pub status: Option<String>,
+    pub complete_on_attendance: Option<bool>,
     pub prerequisite_ids: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AttendanceCompletionRequest {
+    /// Applied to every lesson the course has now.
+    pub enabled: bool,
 }
 
 #[derive(Deserialize, ToSchema)]

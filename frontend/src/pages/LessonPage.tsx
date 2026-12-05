@@ -151,10 +151,15 @@ export function LessonPage() {
           {l.completed ? (
             <>
               <CheckCircle2 className="size-6 text-success" />
-              <p className="text-sm">You completed this lesson {l.completed_at ? `on ${formatDateTime(l.completed_at, timezone)}` : ''}.</p>
-              <Button variant="ghost" size="sm" onClick={() => toggle.mutate()} loading={toggle.isPending}>
-                <Undo2 /> Mark as not completed
-              </Button>
+              <p className="text-sm">
+                {l.completed_by === 'instructor' ? 'Your instructor marked this lesson as completed' : l.completed_by === 'attendance' ? 'Completed through attendance' : 'You completed this lesson'}
+                {l.completed_at ? ` on ${formatDateTime(l.completed_at, timezone)}` : ''}.
+              </p>
+              {l.completed_by === 'student' && (
+                <Button variant="ghost" size="sm" onClick={() => toggle.mutate()} loading={toggle.isPending}>
+                  <Undo2 /> Mark as not completed
+                </Button>
+              )}
             </>
           ) : (
             <>

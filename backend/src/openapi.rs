@@ -21,6 +21,7 @@ use crate::handlers::*;
         curriculum::duplicate_week, curriculum::create_lesson, curriculum::reorder_lessons, curriculum::get_lesson,
         curriculum::update_lesson, curriculum::delete_lesson, curriculum::duplicate_lesson, curriculum::complete_lesson,
         curriculum::uncomplete_lesson, curriculum::course_lessons,
+        curriculum::complete_for_student, curriculum::uncomplete_for_student, curriculum::set_attendance_completion,
         assignments::list, assignments::get, assignments::create, assignments::update, assignments::delete,
         submissions::my_submission, submissions::save_draft, submissions::upload_attachment, submissions::delete_attachment,
         submissions::submit, submissions::list, submissions::list_for_assignment, submissions::get,

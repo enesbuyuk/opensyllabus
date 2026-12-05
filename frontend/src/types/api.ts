@@ -150,11 +150,15 @@ export interface Lesson {
   meeting_url: string | null
   objectives: string[]
   estimated_minutes: number
+  /** Students marked present or late at its class complete the lesson automatically. */
+  complete_on_attendance: boolean
   status: PublishStatus
   published_at: string | null
   created_at: string
   updated_at: string
 }
+
+export type CompletionSource = 'student' | 'instructor' | 'attendance'
 
 export interface LessonListItem extends Lesson {
   completed: boolean
@@ -185,6 +189,7 @@ export interface LessonDetail extends Lesson {
   week_status: PublishStatus
   completed: boolean
   completed_at: string | null
+  completed_by: CompletionSource | null
   prerequisites: LessonRef[]
   prerequisites_met: boolean
   resources: Resource[]
@@ -722,8 +727,8 @@ export interface ReportWork {
 }
 
 export interface StudentDetail extends StudentReport {
-  /** Lesson id to completion time. */
-  completed_lessons: Record<string, string>
+  /** Lesson id to completion. */
+  completed_lessons: Record<string, { at: string; source: CompletionSource }>
   /** Assignment id to the student's work. */
   work: Record<string, ReportWork>
   /** Attendance session key to status. */

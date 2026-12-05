@@ -10,6 +10,7 @@ use crate::{
         course::Course,
         curriculum::{Lesson, Week},
     },
+    services::completion,
     services::notifications::{self, NewNotification},
     util::{new_id, now},
 };
@@ -88,8 +89,8 @@ async fn copy_lesson(tx: &mut Transaction<'_, Sqlite>, l: &Lesson, week_id: &str
     let id = new_id();
     let ts = now();
     sqlx::query(
-        "INSERT INTO lessons (id, week_id, day_number, position, title, summary, content_md, lab_md, video_url, meeting_url, objectives, estimated_minutes, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)",
+        "INSERT INTO lessons (id, week_id, day_number, position, title, summary, content_md, lab_md, video_url, meeting_url, objectives, estimated_minutes, complete_on_attendance, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)",
     )
     .bind(&id)
     .bind(week_id)
@@ -103,11 +104,13 @@ async fn copy_lesson(tx: &mut Transaction<'_, Sqlite>, l: &Lesson, week_id: &str
     .bind(&l.meeting_url)
     .bind(crate::util::to_json(&l.objectives.0))
     .bind(l.estimated_minutes)
+    .bind(l.complete_on_attendance)
     .bind(&ts)
     .bind(&ts)
     .execute(&mut **tx)
     .await?;
     copy_resources(tx, "lesson_id", &l.id, Some(week_id), Some(&id)).await?;
+    completion::sync_lesson(tx, &id, None).await?;
     Ok(id)
 }
 

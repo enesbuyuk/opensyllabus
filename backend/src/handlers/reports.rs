@@ -63,6 +63,13 @@ pub struct ReportAssignment {
     pub max_grade: f64,
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct ReportCompletion {
+    pub at: String,
+    /// `student`, `instructor` or `attendance`.
+    pub source: String,
+}
+
 /// Where one student stands on one assignment.
 #[derive(Serialize, ToSchema)]
 pub struct ReportWork {
@@ -82,8 +89,8 @@ pub struct ReportWork {
 pub struct StudentDetail {
     #[serde(flatten)]
     pub summary: StudentReport,
-    /// Lesson id to completion time.
-    pub completed_lessons: HashMap<String, String>,
+    /// Lesson id to completion.
+    pub completed_lessons: HashMap<String, ReportCompletion>,
     /// Assignment id to the student's work; every listed assignment has an entry.
     pub work: HashMap<String, ReportWork>,
     /// Attendance session key to status; unmarked sessions are absent from the map.
@@ -147,8 +154,8 @@ async fn build(state: &AppState, course: &Course) -> AppResult<CourseReport> {
     .await?
     .into_iter()
     .collect();
-    let completed: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT lp.user_id, lp.lesson_id, lp.completed_at FROM lesson_progress lp
+    let completed: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT lp.user_id, lp.lesson_id, lp.completed_at, lp.source FROM lesson_progress lp
          JOIN lessons l ON l.id = lp.lesson_id JOIN weeks w ON w.id = l.week_id WHERE w.course_id = ?",
     )
     .bind(&course.id)
@@ -201,8 +208,8 @@ async fn build(state: &AppState, course: &Course) -> AppResult<CourseReport> {
                 .collect();
             let completed_lessons = completed
                 .iter()
-                .filter(|(user, lesson, _)| *user == id && lesson_ids.contains(lesson.as_str()))
-                .map(|(_, lesson, at)| (lesson.clone(), at.clone()))
+                .filter(|(user, lesson, ..)| *user == id && lesson_ids.contains(lesson.as_str()))
+                .map(|(_, lesson, at, source)| (lesson.clone(), ReportCompletion { at: at.clone(), source: source.clone() }))
                 .collect();
             let marks = attendance.records.iter().filter(|m| m.student_id == id).map(|m| (m.key.clone(), m.status.clone())).collect();
             let p = r.progress;

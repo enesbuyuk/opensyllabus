@@ -76,6 +76,11 @@ fn api_routes(state: &AppState) -> Router<AppState> {
         .route("/lessons/{id}", get(curriculum::get_lesson).patch(curriculum::update_lesson).delete(curriculum::delete_lesson))
         .route("/lessons/{id}/duplicate", post(curriculum::duplicate_lesson))
         .route("/lessons/{id}/complete", post(curriculum::complete_lesson).delete(curriculum::uncomplete_lesson))
+        .route(
+            "/courses/{id}/students/{student_id}/lessons/{lesson_id}/complete",
+            axum::routing::put(curriculum::complete_for_student).delete(curriculum::uncomplete_for_student),
+        )
+        .route("/courses/{id}/attendance-completion", axum::routing::put(curriculum::set_attendance_completion))
         // Assignments & submissions
         .route("/assignments", get(assignments::list).post(assignments::create))
         .route("/assignments/{id}", get(assignments::get).patch(assignments::update).delete(assignments::delete))

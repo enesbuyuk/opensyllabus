@@ -12,8 +12,15 @@ dashboard, curriculum timeline, progress page, gradebook and analytics.
 
 ## What "complete" means
 
-- A **lesson** is complete when the student marks it complete (only possible once its published
-  prerequisites are complete). Students can undo this.
+- A **lesson** is complete when one of these recorded it:
+  - the **student** marked it complete (only possible once its published prerequisites are complete);
+    students can undo their own mark;
+  - the **instructor** marked it for the student (from the student report; prerequisites do not apply);
+  - **attendance**, for lessons with *Complete automatically from attendance* switched on (per lesson,
+    or for all current lessons of a course at once): the student was marked present or late at the class
+    of the same course week and day. Marking the student absent or excused, clearing the record or
+    switching the setting off removes the completion again. Calendar event attendance does not count.
+    New lessons start with the setting off.
 - An **assignment** is complete only when the instructor has **returned the review with a grade**
   (status *Graded*). Saving a draft, uploading a file or submitting is **not** completion; a revision
   request re-opens the assignment and it stops counting until it is graded again.
@@ -52,7 +59,8 @@ attendance is below 70 %, the average grade is below 50 %, or they never signed 
 Deactivated accounts are listed but never flagged. Lessons and assignments are the countable ones;
 attendance lists classes and events that have started or already have records. PDF exports contain
 only returned scores and feedback. A single student's PDF also leaves out the attention flags, so it can
-be handed to that student; the class PDF is for the instructor.
+be handed to that student, and lists every lesson and class. The class PDF is for the instructor and
+shows each student's lessons and classes as charts only.
 
 ## Week states on the timeline
 

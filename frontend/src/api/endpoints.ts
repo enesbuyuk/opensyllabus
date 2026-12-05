@@ -51,6 +51,7 @@ export const coursesApi = {
   progress: (id: string) => api.get<T.StudentProgressRow[]>(`/courses/${id}/progress`),
   studentProgress: (id: string, studentId: string) => api.get<T.CourseProgress>(`/courses/${id}/students/${studentId}/progress`),
   gradebook: (id: string, q?: { week_id?: string }) => api.get<T.Gradebook>(`/courses/${id}/gradebook`, q),
+  setAttendanceCompletion: (id: string, enabled: boolean) => api.put<{ count: number }>(`/courses/${id}/attendance-completion`, { enabled }),
   report: (id: string) => api.get<T.CourseReport>(`/courses/${id}/report`),
   attendance: (id: string) => api.get<T.CourseAttendance>(`/courses/${id}/attendance`),
   markAttendance: (id: string, body: { key: string; records: { student_id: string; status: T.AttendanceStatus | null }[] }) =>
@@ -66,7 +67,7 @@ export type WeekInput = Partial<Pick<T.Week, 'title' | 'description' | 'objectiv
 
 export type LessonInput = Partial<
   Pick<T.Lesson, 'title' | 'day_number' | 'summary' | 'content_md' | 'lab_md' | 'objectives' | 'estimated_minutes' | 'status'>
-> & { video_url?: string; prerequisite_ids?: string[] }
+> & { video_url?: string; prerequisite_ids?: string[]; complete_on_attendance?: boolean }
 
 export const curriculumApi = {
   createModule: (courseId: string, body: { title: string; description?: string }) =>
@@ -87,6 +88,8 @@ export const curriculumApi = {
   duplicateLesson: (id: string, target_week_id?: string) => api.post<{ id: string }>(`/lessons/${id}/duplicate`, { target_week_id }),
   complete: (id: string) => api.post<void>(`/lessons/${id}/complete`),
   uncomplete: (id: string) => api.delete(`/lessons/${id}/complete`),
+  completeForStudent: (courseId: string, studentId: string, lessonId: string) => api.put<void>(`/courses/${courseId}/students/${studentId}/lessons/${lessonId}/complete`, {}),
+  uncompleteForStudent: (courseId: string, studentId: string, lessonId: string) => api.delete(`/courses/${courseId}/students/${studentId}/lessons/${lessonId}/complete`),
 }
 
 export type AssignmentInput = Partial<Omit<T.Assignment, 'id' | 'created_at' | 'updated_at' | 'week_id' | 'lesson_id' | 'due_at' | 'publish_at'>> & {

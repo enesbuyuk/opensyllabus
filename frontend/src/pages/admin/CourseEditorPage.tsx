@@ -11,6 +11,7 @@ import { Field } from '@/components/form'
 import { ListEditor } from '@/components/list-editor'
 import { MarkdownEditor } from '@/components/markdown-editor'
 import { EmptyState, ErrorState, PageHeader, PageSkeleton } from '@/components/page'
+import { AttendanceCompletionCard } from '@/features/courses/AttendanceCompletionCard'
 import { ScheduleEditor } from '@/features/courses/ScheduleEditor'
 import { PublishBadge } from '@/components/status'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
@@ -376,6 +377,8 @@ function CurriculumTab({ course }: { course: CourseListItem }) {
           )}
         </CardContent>
       </Card>
+
+      <AttendanceCompletionCard courseId={course.id} />
 
       <Card>
         <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">

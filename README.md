@@ -87,7 +87,9 @@ Taken from the [live demo](https://academy.enesbuyuk.com).
 - **Gradebook** by assignment or by week, with CSV export.
 - **Student reports** (instructor only): a class overview with completion, missing and late work,
   average grade, attendance and flags for who needs attention; every student against every assignment,
-  lesson week and class; a detail page per student; PDF export for one student or the whole class, and CSV.
+  lesson week and class; a detail page per student; infographic PDF export for one student or the whole
+  class, and CSV.
+- **Lesson completion** by the student, by the instructor, or automatically from attendance.
 - **Student management:** create accounts, enrol students, generate one-time setup or password
   reset links, deactivate accounts and revoke sessions.
 - **Analytics:** per-student completion, average grade and late submissions; per-assignment

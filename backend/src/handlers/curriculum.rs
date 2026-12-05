@@ -6,7 +6,7 @@ use axum::{
     Extension,
 };
 
-use super::{created, json, no_content, ApiJson, IdResponse};
+use super::{created, json, no_content, ApiJson, CountResponse, IdResponse};
 use crate::{
     auth::{access, AdminUser, AuthUser},
     errors::{AppError, AppResult},
@@ -16,7 +16,7 @@ use crate::{
         assignments::{self as assignment_repo, AssignmentFilter},
         resources::{self as resource_repo, ResourceFilter},
     },
-    services::{audit, curriculum, progress, schedule},
+    services::{audit, completion, curriculum, progress, schedule},
     util::{clean_list, fmt_ts, is_http_url, new_id, now, parse_opt_date, to_json, Validator},
     AppState,
 };
@@ -595,11 +595,13 @@ pub async fn reorder_lessons(
 pub async fn get_lesson(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> AppResult<Response> {
     let today = state.today();
     let (mut lesson, week, course) = access::lesson_for(&state.pool, &user, &id, &today).await?;
-    let completed_at: Option<String> = sqlx::query_scalar("SELECT completed_at FROM lesson_progress WHERE lesson_id = ? AND user_id = ?")
-        .bind(&lesson.id)
-        .bind(&user.id)
-        .fetch_optional(&state.pool)
-        .await?;
+    let done: Option<(String, String)> =
+        sqlx::query_as("SELECT completed_at, source FROM lesson_progress WHERE lesson_id = ? AND user_id = ?")
+            .bind(&lesson.id)
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let (completed_at, completed_by) = done.unzip();
     let mut prerequisites: Vec<LessonRef> = sqlx::query_as(
         "SELECT l.id, l.title, w.week_number, l.day_number,
                 EXISTS (SELECT 1 FROM lesson_progress lp WHERE lp.lesson_id = l.id AND lp.user_id = ?) AS completed
@@ -685,6 +687,7 @@ pub async fn get_lesson(State(state): State<AppState>, user: AuthUser, Path(id):
         week_status: week.status,
         completed: completed_at.is_some(),
         completed_at,
+        completed_by,
         prerequisites,
         prerequisites_met,
         resources,
@@ -716,6 +719,7 @@ pub async fn update_lesson(
     let day = req.day_number.unwrap_or(l.day_number);
     let minutes = req.estimated_minutes.unwrap_or(l.estimated_minutes);
     let status = req.status.unwrap_or(l.status.clone());
+    let on_attendance = req.complete_on_attendance.unwrap_or(l.complete_on_attendance);
     let video = match req.video_url {
         Some(v) if v.trim().is_empty() => None,
         Some(v) => Some(v.trim().to_string()),
@@ -737,7 +741,7 @@ pub async fn update_lesson(
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "UPDATE lessons SET title = ?, summary = ?, content_md = ?, lab_md = ?, video_url = ?, meeting_url = ?, objectives = ?, day_number = ?,
-         estimated_minutes = ?, status = ?, published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END,
+         estimated_minutes = ?, complete_on_attendance = ?, status = ?, published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, ?) ELSE published_at END,
          updated_at = ? WHERE id = ?",
     )
     .bind(title.trim())
@@ -749,6 +753,7 @@ pub async fn update_lesson(
     .bind(to_json(&objectives))
     .bind(day)
     .bind(minutes)
+    .bind(on_attendance)
     .bind(&status)
     .bind(&status)
     .bind(&ts)
@@ -774,6 +779,9 @@ pub async fn update_lesson(
                 .execute(&mut *tx)
                 .await?;
         }
+    }
+    if on_attendance != l.complete_on_attendance || day != l.day_number {
+        completion::sync_lesson(&mut tx, &id, None).await?;
     }
     tx.commit().await?;
     let updated = load_lesson(&state, &id).await?;
@@ -857,15 +865,149 @@ pub async fn complete_lesson(State(state): State<AppState>, user: AuthUser, Path
     Ok(no_content())
 }
 
-#[utoipa::path(delete, path = "/api/v1/lessons/{id}/complete", tag = "curriculum", params(("id" = String, Path)), responses((status = 204)))]
+#[utoipa::path(delete, path = "/api/v1/lessons/{id}/complete", tag = "curriculum", params(("id" = String, Path)), responses((status = 204), (status = 409)))]
 pub async fn uncomplete_lesson(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> AppResult<Response> {
     let (lesson, ..) = access::lesson_for(&state.pool, &user, &id, &state.today()).await?;
+    let source: Option<String> = sqlx::query_scalar("SELECT source FROM lesson_progress WHERE lesson_id = ? AND user_id = ?")
+        .bind(&lesson.id)
+        .bind(&user.id)
+        .fetch_optional(&state.pool)
+        .await?;
+    match source.as_deref() {
+        Some("instructor") => return Err(AppError::Conflict("Your instructor marked this lesson as completed".into())),
+        Some("attendance") => return Err(AppError::Conflict("This lesson was completed through attendance".into())),
+        _ => {}
+    }
+    let mut tx = state.pool.begin().await?;
     sqlx::query("DELETE FROM lesson_progress WHERE lesson_id = ? AND user_id = ?")
         .bind(&lesson.id)
         .bind(&user.id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
+    // Attendance may still complete it.
+    completion::sync_lesson(&mut tx, &lesson.id, Some(&user.id)).await?;
+    tx.commit().await?;
     Ok(no_content())
+}
+
+/// The lesson, once it is known to belong to the course and the student to be enrolled in it.
+async fn student_lesson(state: &AppState, admin: &User, course_id: &str, student_id: &str, lesson_id: &str) -> AppResult<Lesson> {
+    let course = access::course_for(&state.pool, admin, course_id).await?;
+    if !access::is_enrolled(&state.pool, &course.id, student_id).await? {
+        return Err(AppError::NotFound("Student"));
+    }
+    let lesson = load_lesson(state, lesson_id).await?;
+    if load_week(state, &lesson.week_id).await?.course_id != course.id {
+        return Err(AppError::NotFound("Lesson"));
+    }
+    Ok(lesson)
+}
+
+/// The instructor completes a lesson for a student; prerequisites do not apply.
+#[utoipa::path(put, path = "/api/v1/courses/{id}/students/{student_id}/lessons/{lesson_id}/complete", tag = "curriculum",
+    params(("id" = String, Path), ("student_id" = String, Path), ("lesson_id" = String, Path)), responses((status = 204)))]
+pub async fn complete_for_student(
+    State(state): State<AppState>,
+    Extension(ip): Extension<ClientIp>,
+    admin: AdminUser,
+    Path((id, student_id, lesson_id)): Path<(String, String, String)>,
+) -> AppResult<Response> {
+    let lesson = student_lesson(&state, &admin, &id, &student_id, &lesson_id).await?;
+    // An attendance completion becomes the instructor's, so later attendance changes keep it.
+    sqlx::query(
+        "INSERT INTO lesson_progress (id, lesson_id, user_id, completed_at, source) VALUES (?, ?, ?, ?, 'instructor')
+         ON CONFLICT(lesson_id, user_id) DO UPDATE SET source = 'instructor' WHERE lesson_progress.source = 'attendance'",
+    )
+    .bind(new_id())
+    .bind(&lesson.id)
+    .bind(&student_id)
+    .bind(now())
+    .execute(&state.pool)
+    .await?;
+    audit::log(
+        &state.pool,
+        Some(&admin.id),
+        "lesson.complete_for_student",
+        "lesson",
+        Some(&lesson.id),
+        serde_json::json!({ "title": lesson.title, "student_id": student_id }),
+        ip.0.as_deref(),
+    )
+    .await;
+    Ok(no_content())
+}
+
+/// Removes a student's completion. One that comes from attendance is changed on the attendance page.
+#[utoipa::path(delete, path = "/api/v1/courses/{id}/students/{student_id}/lessons/{lesson_id}/complete", tag = "curriculum",
+    params(("id" = String, Path), ("student_id" = String, Path), ("lesson_id" = String, Path)), responses((status = 204), (status = 409)))]
+pub async fn uncomplete_for_student(
+    State(state): State<AppState>,
+    Extension(ip): Extension<ClientIp>,
+    admin: AdminUser,
+    Path((id, student_id, lesson_id)): Path<(String, String, String)>,
+) -> AppResult<Response> {
+    let lesson = student_lesson(&state, &admin, &id, &student_id, &lesson_id).await?;
+    let mut tx = state.pool.begin().await?;
+    let removed = sqlx::query("DELETE FROM lesson_progress WHERE lesson_id = ? AND user_id = ? AND source <> 'attendance'")
+        .bind(&lesson.id)
+        .bind(&student_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if removed == 0 {
+        return Err(AppError::Conflict("Only completions recorded by hand can be removed; change the attendance instead".into()));
+    }
+    completion::sync_lesson(&mut tx, &lesson.id, Some(&student_id)).await?;
+    tx.commit().await?;
+    audit::log(
+        &state.pool,
+        Some(&admin.id),
+        "lesson.uncomplete_for_student",
+        "lesson",
+        Some(&lesson.id),
+        serde_json::json!({ "title": lesson.title, "student_id": student_id }),
+        ip.0.as_deref(),
+    )
+    .await;
+    Ok(no_content())
+}
+
+/// Turns completion from attendance on or off for every lesson of a course.
+#[utoipa::path(put, path = "/api/v1/courses/{id}/attendance-completion", tag = "curriculum", params(("id" = String, Path)), request_body = AttendanceCompletionRequest, responses((status = 200, body = CountResponse)))]
+pub async fn set_attendance_completion(
+    State(state): State<AppState>,
+    Extension(ip): Extension<ClientIp>,
+    admin: AdminUser,
+    Path(id): Path<String>,
+    ApiJson(req): ApiJson<AttendanceCompletionRequest>,
+) -> AppResult<Response> {
+    let course = access::course_for(&state.pool, &admin, &id).await?;
+    let mut tx = state.pool.begin().await?;
+    let lessons: Vec<String> = sqlx::query_scalar("SELECT l.id FROM lessons l JOIN weeks w ON w.id = l.week_id WHERE w.course_id = ?")
+        .bind(&course.id)
+        .fetch_all(&mut *tx)
+        .await?;
+    for lesson in &lessons {
+        sqlx::query("UPDATE lessons SET complete_on_attendance = ?, updated_at = ? WHERE id = ?")
+            .bind(req.enabled)
+            .bind(now())
+            .bind(lesson)
+            .execute(&mut *tx)
+            .await?;
+        completion::sync_lesson(&mut tx, lesson, None).await?;
+    }
+    tx.commit().await?;
+    audit::log(
+        &state.pool,
+        Some(&admin.id),
+        "course.attendance_completion",
+        "course",
+        Some(&course.id),
+        serde_json::json!({ "enabled": req.enabled, "lessons": lessons.len() }),
+        ip.0.as_deref(),
+    )
+    .await;
+    Ok(json(CountResponse { count: lessons.len() as i64 }))
 }
 
 /// All lessons of a course (instructor helper for prerequisites and pickers).

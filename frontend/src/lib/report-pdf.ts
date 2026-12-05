@@ -2,11 +2,11 @@
 // A single student's report may be handed to that student, so it carries no unreturned scores
 // and none of the instructor's attention flags.
 import type { jsPDF } from 'jspdf'
-import { autoTable, type UserOptions } from 'jspdf-autotable'
-import { ATTENDANCE_LABELS, attendanceSessionLabel, lessonsByWeek, reportFlags, STATE_LABELS } from '@/lib/labels'
+import { ATTENDANCE_LABELS, attendanceSessionLabel, COMPLETION_NOTES, lessonsByWeek, reportFlags, STATE_LABELS } from '@/lib/labels'
 import { createPdf } from '@/lib/pdf'
+import { banner, bar, box, COLORS, contentWidth, ensure, fit, heading, MARGIN, pageHeight, pageWidth, stackedBar, table, text, tiles, timeline, weekColumns, type Rgb } from '@/lib/pdf-charts'
 import { formatDate, formatDateTime, formatScore } from '@/lib/utils'
-import type { CourseReport, StudentDetail } from '@/types/api'
+import type { AttendanceStatus, CourseReport, ReportAssignment, StudentDetail } from '@/types/api'
 
 export interface ReportPdfOptions {
   report: CourseReport
@@ -15,117 +15,174 @@ export interface ReportPdfOptions {
   filename: string
 }
 
-const MARGIN = 36
+const ATTENDANCE_COLORS: Record<AttendanceStatus, Rgb> = { present: COLORS.success, late: COLORS.amber, absent: COLORS.danger, excused: COLORS.neutral }
 
 const pct = (v: number | null) => (v != null ? `${v}%` : '—')
 
-function finalY(doc: jsPDF) {
-  return (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? MARGIN
+const mean = (xs: (number | null)[]) => {
+  const known = xs.filter((x): x is number => x != null)
+  return known.length ? Math.round((known.reduce((a, b) => a + b, 0) / known.length) * 10) / 10 : null
 }
 
-function title(doc: jsPDF, text: string, lines: string[]) {
-  const width = doc.internal.pageSize.getWidth() - MARGIN * 2
-  doc.setFont('DejaVu', 'bold')
-  doc.setFontSize(16)
-  doc.setTextColor(20)
-  doc.text(text, MARGIN, MARGIN + 6)
-  doc.setFont('DejaVu', 'normal')
-  doc.setFontSize(9)
-  doc.setTextColor(100)
-  const wrapped: string[] = lines.flatMap((l) => doc.splitTextToSize(l, width) as string[])
-  doc.text(wrapped, MARGIN, MARGIN + 22)
-  return MARGIN + 22 + wrapped.length * 12 + 4
-}
-
-function table(doc: jsPDF, startY: number, options: UserOptions) {
-  autoTable(doc, {
-    startY,
-    margin: { left: MARGIN, right: MARGIN, bottom: MARGIN },
-    styles: { font: 'DejaVu', fontSize: 8, cellPadding: 4, overflow: 'linebreak', valign: 'top' },
-    headStyles: { font: 'DejaVu', fontStyle: 'bold', fillColor: [37, 37, 45], textColor: 255 },
-    alternateRowStyles: { fillColor: [246, 246, 248] },
-    ...options,
-  })
-}
-
-function section(doc: jsPDF, heading: string, options: UserOptions) {
-  let y = finalY(doc) + 24
-  if (y > doc.internal.pageSize.getHeight() - 90) {
-    doc.addPage()
-    y = MARGIN + 6
+/** A grid of weeks with one square per lesson, filled when completed. */
+function lessonMap(doc: jsPDF, y: number, s: StudentDetail, report: CourseReport) {
+  const weeks = lessonsByWeek(report.lessons)
+  const most = Math.max(...weeks.map(([, lessons]) => lessons.length))
+  const columns = most > 9 ? 2 : 4
+  const width = contentWidth(doc) / columns
+  const size = Math.min(10, (width - 44) / most - 2)
+  let top = y
+  for (let i = 0; i < weeks.length; i += columns) {
+    top = ensure(doc, top, 16)
+    weeks.slice(i, i + columns).forEach(([week, lessons], column) => {
+      const x = MARGIN + column * width
+      text(doc, `W${week}`, x, top + size - 1.5, { size: 7.5, color: COLORS.muted })
+      lessons.forEach((l, n) => box(doc, x + 28 + n * (size + 2), top, size, size, s.completed_lessons[l.id] ? COLORS.bright : COLORS.track, 2))
+    })
+    top += 16
   }
-  doc.setFont('DejaVu', 'bold')
-  doc.setFontSize(11)
-  doc.setTextColor(20)
-  doc.text(heading, MARGIN, y)
-  table(doc, y + 8, options)
+  top = ensure(doc, top + 4, 12)
+  box(doc, MARGIN, top, 8, 8, COLORS.bright, 2)
+  text(doc, 'Completed', MARGIN + 13, top + 7, { size: 8, color: COLORS.muted })
+  box(doc, MARGIN + 80, top, 8, 8, COLORS.track, 2)
+  text(doc, 'Not completed', MARGIN + 93, top + 7, { size: 8, color: COLORS.muted })
+  return top + 30
 }
 
-/** One student's full report, starting at the top of the current page. */
-function renderStudent(doc: jsPDF, s: StudentDetail, { report, timezone, platformName }: ReportPdfOptions, withFlags: boolean) {
-  const flags = withFlags ? reportFlags(s) : []
-  const y = title(doc, s.student.name, [
+/** One bar per assignment; only returned scores are drawn. */
+function scoreBars(doc: jsPDF, y: number, s: StudentDetail, assignments: ReportAssignment[]) {
+  const width = contentWidth(doc)
+  let top = y
+  for (const a of assignments) {
+    top = ensure(doc, top, 18)
+    const w = s.work[a.id]
+    const scored = w.released && w.score != null
+    text(doc, fit(doc, `${a.week_number ? `W${a.week_number} · ` : ''}${a.title}`, 200, 8), MARGIN, top + 8, { size: 8 })
+    bar(doc, MARGIN + 210, top + 1, width - 300, 9, scored ? (w.score! / a.max_grade) * 100 : null)
+    text(doc, scored ? formatScore(w.score, a.max_grade) : STATE_LABELS[w.state], MARGIN + width, top + 8, {
+      size: 8,
+      bold: scored,
+      color: scored ? COLORS.ink : w.state === 'missing' ? COLORS.danger : COLORS.muted,
+      align: 'right',
+    })
+    top += 18
+  }
+  return top + 14
+}
+
+/**
+ * One student's report, starting at the top of the current page. Inside the class report it carries
+ * the attention flags and leaves the long lesson and class lists to the charts.
+ */
+function renderStudent(doc: jsPDF, s: StudentDetail, { report, timezone, platformName }: ReportPdfOptions, inClassReport: boolean) {
+  const flags = inClassReport ? reportFlags(s) : []
+  const a = s.attendance
+  let y = banner(doc, s.student.name, [
     `${platformName} · ${report.course_title}`,
     `${s.student.email} · Last sign-in: ${s.last_login_at ? formatDateTime(s.last_login_at, timezone) : 'never'}`,
     `Generated ${formatDateTime(new Date().toISOString(), timezone)} (${timezone})`,
-    ...(flags.length ? [`Needs attention: ${flags.join(', ')}`] : []),
   ])
-  const a = s.attendance
-  table(doc, y, {
-    head: [['Completion', 'Lessons', 'Assignments graded', 'Missing', 'Late', 'Average grade', 'Attendance']],
-    body: [
-      [
-        pct(s.completion_percent),
-        `${s.lessons_completed}/${s.lessons_total}`,
-        `${s.assignments_completed}/${s.assignments_total}`,
-        s.assignments_missing,
-        s.assignments_late,
-        pct(s.average_grade_percent),
-        `${pct(a.rate_percent)}\n${a.present} present, ${a.late} late, ${a.absent} absent, ${a.excused} excused`,
-      ],
-    ],
-  })
-  section(doc, 'Assignments', {
-    head: [['Week', 'Assignment', 'Due', 'Status', 'Score', 'Feedback']],
-    body: report.assignments.length
-      ? report.assignments.map((x) => {
-          const w = s.work[x.id]
-          return [
-            x.week_number ?? '',
-            x.title,
-            x.due_at ? formatDate(x.due_at, timezone) : '',
-            `${STATE_LABELS[w.state]}${w.is_late && w.state !== 'late' ? ' (late)' : ''}`,
-            w.released ? formatScore(w.score, x.max_grade) : '—',
-            w.feedback.join('\n\n'),
-          ]
-        })
-      : [[{ content: 'No published assignments', colSpan: 6 }]],
-    columnStyles: { 0: { cellWidth: 36 }, 1: { cellWidth: 120 }, 2: { cellWidth: 62 }, 3: { cellWidth: 62 }, 4: { cellWidth: 52 } },
-  })
-  section(doc, 'Lessons', {
-    head: [['Week', 'Day', 'Lesson', 'Completed']],
-    body: report.lessons.length
-      ? report.lessons.map((l) => [l.week_number, l.day_number, l.title, s.completed_lessons[l.id] ? formatDate(s.completed_lessons[l.id], timezone) : 'Not completed'])
-      : [[{ content: 'No published lessons', colSpan: 4 }]],
-    columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: 34 }, 3: { cellWidth: 90 } },
-  })
-  section(doc, 'Attendance', {
-    head: [['Class or event', 'Place', 'Status']],
-    body: report.sessions.length
-      ? report.sessions.map((x) => [attendanceSessionLabel(x), x.location, s.marks[x.key] ? ATTENDANCE_LABELS[s.marks[x.key]] : 'Not marked'])
-      : [[{ content: 'No classes yet', colSpan: 3 }]],
-    columnStyles: { 2: { cellWidth: 80 } },
-  })
+  if (flags.length) {
+    box(doc, MARGIN, y, contentWidth(doc), 22, COLORS.soft, 6)
+    text(doc, fit(doc, `Needs attention: ${flags.join(', ')}`, contentWidth(doc) - 20, 9, true), MARGIN + 10, y + 14.5, { bold: true, color: COLORS.primary })
+    y += 32
+  }
+  y = tiles(doc, y, [
+    { label: 'Completion', value: pct(s.completion_percent), note: 'Lessons and assignments', percent: s.completion_percent },
+    { label: 'Lessons', value: `${s.lessons_completed}/${s.lessons_total}`, note: `${pct(s.lesson_percent)} completed`, percent: s.lesson_percent },
+    { label: 'Average grade', value: pct(s.average_grade_percent), note: `${s.assignments_completed}/${s.assignments_total} graded · ${s.assignments_missing} missing`, percent: s.average_grade_percent },
+    { label: 'Attendance', value: pct(a.rate_percent), note: `${a.present + a.late} attended · ${a.absent} absent`, percent: a.rate_percent },
+  ])
+
+  y = heading(doc, y, 'Attendance', 55)
+  y = stackedBar(
+    doc,
+    y,
+    (['present', 'late', 'absent', 'excused'] as const).map((k) => ({ label: ATTENDANCE_LABELS[k], count: a[k], color: ATTENDANCE_COLORS[k] })),
+  )
+  if (report.sessions.length) {
+    y = timeline(
+      doc,
+      y,
+      report.sessions.map((x) => {
+        const status = s.marks[x.key]
+        return {
+          letter: status ? ATTENDANCE_LABELS[status][0] : '·',
+          caption: x.date ? `${x.date.slice(8, 10)}.${x.date.slice(5, 7)}` : `W${x.week_number}`,
+          color: status ? ATTENDANCE_COLORS[status] : COLORS.track,
+        }
+      }),
+    )
+  }
+
+  const weeks = lessonsByWeek(report.lessons)
+  if (weeks.length) {
+    y = heading(doc, y, 'Lesson completion by week', 110)
+    y = weekColumns(
+      doc,
+      y,
+      weeks.map(([week, lessons]) => ({ week, percent: (lessons.filter((l) => s.completed_lessons[l.id]).length / lessons.length) * 100 })),
+    )
+    y = heading(doc, y, 'Lesson map', 50)
+    y = lessonMap(doc, y, s, report)
+  }
+  if (report.assignments.length) {
+    y = heading(doc, y, 'Assignment scores', 40)
+    y = scoreBars(doc, y, s, report.assignments)
+    y = heading(doc, y, 'Assignment details')
+    y = table(doc, y, {
+      head: [['Week', 'Assignment', 'Due', 'Status', 'Score', 'Feedback']],
+      body: report.assignments.map((x) => {
+        const w = s.work[x.id]
+        return [
+          x.week_number ?? '',
+          x.title,
+          x.due_at ? formatDate(x.due_at, timezone) : '',
+          `${STATE_LABELS[w.state]}${w.is_late && w.state !== 'late' ? ' (late)' : ''}`,
+          w.released ? formatScore(w.score, x.max_grade) : '—',
+          w.feedback.join('\n\n'),
+        ]
+      }),
+      columnStyles: { 0: { cellWidth: 36 }, 1: { cellWidth: 120 }, 2: { cellWidth: 62 }, 3: { cellWidth: 62 }, 4: { cellWidth: 52 } },
+    })
+  }
+  if (inClassReport) return
+  if (report.lessons.length) {
+    y = heading(doc, y, 'Lessons')
+    y = table(doc, y, {
+      head: [['Week', 'Day', 'Lesson', 'Completed']],
+      body: report.lessons.map((l) => {
+        const done = s.completed_lessons[l.id]
+        return [l.week_number, l.day_number, l.title, done ? `${formatDate(done.at, timezone)} ${COMPLETION_NOTES[done.source]}`.trim() : 'Not completed']
+      }),
+      columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: 34 }, 3: { cellWidth: 140 } },
+      didParseCell: (d) => {
+        if (d.section === 'body' && d.column.index === 3) d.cell.styles.textColor = d.cell.raw === 'Not completed' ? COLORS.muted : COLORS.primary
+      },
+    })
+  }
+  if (report.sessions.length) {
+    y = heading(doc, y, 'Classes and events')
+    table(doc, y, {
+      head: [['Class or event', 'Place', 'Status']],
+      body: report.sessions.map((x) => [attendanceSessionLabel(x), x.location, s.marks[x.key] ? ATTENDANCE_LABELS[s.marks[x.key]] : 'Not marked']),
+      columnStyles: { 2: { cellWidth: 80 } },
+      didParseCell: (d) => {
+        if (d.section !== 'body' || d.column.index !== 2) return
+        const status = s.marks[report.sessions[d.row.index].key]
+        // Amber is too light for text, so late uses the darker warning tone.
+        d.cell.styles.textColor = !status ? COLORS.muted : status === 'late' ? COLORS.warning : ATTENDANCE_COLORS[status]
+        if (status) d.cell.styles.fontStyle = 'bold'
+      },
+    })
+  }
 }
 
 function numberPages(doc: jsPDF) {
   const total = doc.getNumberOfPages()
   for (let page = 1; page <= total; page++) {
     doc.setPage(page)
-    doc.setFont('DejaVu', 'normal')
-    doc.setFontSize(8)
-    doc.setTextColor(130)
-    doc.text(`Page ${page} of ${total}`, doc.internal.pageSize.getWidth() - MARGIN, doc.internal.pageSize.getHeight() - 16, { align: 'right' })
+    text(doc, `Page ${page} of ${total}`, pageWidth(doc) - MARGIN, pageHeight(doc) - 16, { size: 8, color: COLORS.muted, align: 'right' })
   }
 }
 
@@ -136,40 +193,89 @@ export async function downloadStudentReportPdf(student: StudentDetail, options: 
   doc.save(options.filename)
 }
 
-/** The class overview, per-week lesson completion, and then every student's full report. */
+/** Completion and attendance side by side for every student, best completion first. */
+function studentBars(doc: jsPDF, y: number, students: StudentDetail[]) {
+  const half = (contentWidth(doc) - 130) / 2
+  const columns = [MARGIN + 130, MARGIN + 130 + half]
+  const labels = (top: number) => ['Completion', 'Attendance'].forEach((label, i) => text(doc, label, columns[i], top, { size: 7.5, bold: true, color: COLORS.muted }))
+  labels(y)
+  let top = y + 8
+  for (const s of [...students].sort((a, b) => b.completion_percent - a.completion_percent)) {
+    const next = ensure(doc, top, 18)
+    if (next !== top) {
+      labels(next + 6)
+      top = next + 14
+    }
+    text(doc, fit(doc, s.student.name, 120, 8), MARGIN, top + 8, { size: 8 })
+    ;[s.completion_percent, s.attendance.rate_percent].forEach((value, i) => {
+      bar(doc, columns[i], top + 1, half - 52, 9, value, i ? COLORS.primary : COLORS.bright)
+      text(doc, pct(value), columns[i] + half - 12, top + 8, { size: 8, align: 'right' })
+    })
+    top += 18
+  }
+  return top + 16
+}
+
+/** The class at a glance, then a report for every student. */
 export async function downloadCourseReportPdf(options: ReportPdfOptions) {
   const { report, timezone, platformName } = options
   const doc = await createPdf('portrait')
-  const y = title(doc, `${report.course_title}: student report`, [
-    platformName,
-    `${report.students.length} students · ${report.lessons.length} lessons · ${report.assignments.length} assignments · ${report.sessions.length} classes and events`,
+  const active = report.students.filter((s) => s.is_active)
+  const attention = active.filter((s) => reportFlags(s).length).length
+  const completion = mean(active.map((s) => s.completion_percent))
+  const grade = mean(active.map((s) => s.average_grade_percent))
+  const attendance = mean(active.map((s) => s.attendance.rate_percent))
+  let y = banner(doc, report.course_title, [
+    `${platformName} · Class report`,
+    `${report.lessons.length} lessons · ${report.assignments.length} assignments · ${report.sessions.length} classes and events`,
     `Generated ${formatDateTime(new Date().toISOString(), timezone)} (${timezone})`,
   ])
-  table(doc, y, {
-    head: [['Student', 'Completion', 'Lessons', 'Graded', 'Missing', 'Late', 'Avg. grade', 'Attendance', 'Needs attention']],
-    body: report.students.map((s) => [
-      s.is_active ? s.student.name : `${s.student.name} (deactivated)`,
-      pct(s.completion_percent),
-      `${s.lessons_completed}/${s.lessons_total}`,
-      `${s.assignments_completed}/${s.assignments_total}`,
-      s.assignments_missing,
-      s.assignments_late,
-      pct(s.average_grade_percent),
-      pct(s.attendance.rate_percent),
-      reportFlags(s).join(', '),
-    ]),
-    styles: { font: 'DejaVu', fontSize: 7, cellPadding: 3, overflow: 'linebreak', valign: 'top' },
-    columnStyles: { 0: { cellWidth: 90 }, 8: { cellWidth: 90 } },
-  })
+  y = tiles(doc, y, [
+    { label: 'Students', value: String(active.length), note: `${attention} need attention` },
+    { label: 'Completion', value: pct(completion), note: 'Class average', percent: completion },
+    { label: 'Average grade', value: pct(grade), note: 'Returned grades', percent: grade },
+    { label: 'Attendance', value: pct(attendance), note: 'Class average', percent: attendance },
+  ])
+  if (report.students.length) {
+    y = heading(doc, y, 'Students at a glance', 50)
+    y = studentBars(doc, y, report.students)
+    y = heading(doc, y, 'Overview')
+    y = table(doc, y, {
+      head: [['Student', 'Lessons', 'Graded', 'Missing', 'Late', 'Avg. grade', 'Needs attention']],
+      body: report.students.map((s) => [
+        s.is_active ? s.student.name : `${s.student.name} (deactivated)`,
+        `${s.lessons_completed}/${s.lessons_total}`,
+        `${s.assignments_completed}/${s.assignments_total}`,
+        s.assignments_missing,
+        s.assignments_late,
+        pct(s.average_grade_percent),
+        reportFlags(s).join(', '),
+      ]),
+      styles: { fontSize: 7.5 },
+      columnStyles: { 0: { cellWidth: 110 }, 6: { cellWidth: 130 } },
+    })
+  }
   const weeks = lessonsByWeek(report.lessons)
   if (weeks.length && report.students.length) {
-    section(doc, 'Lessons completed by week', {
+    y = heading(doc, y, 'Lessons completed by week')
+    const shares = report.students.map((s) => weeks.map(([, lessons]) => lessons.filter((l) => s.completed_lessons[l.id]).length / lessons.length))
+    table(doc, y, {
       head: [['Student', ...weeks.map(([n]) => `W${n}`)]],
-      body: report.students.map((s) => [s.student.name, ...weeks.map(([, ls]) => `${ls.filter((l) => s.completed_lessons[l.id]).length}/${ls.length}`)]),
-      styles: { font: 'DejaVu', fontSize: 7, cellPadding: 3 },
+      body: report.students.map((s) => [s.student.name, ...weeks.map(([, lessons]) => `${lessons.filter((l) => s.completed_lessons[l.id]).length}/${lessons.length}`)]),
+      styles: { fontSize: 7, cellPadding: 3, lineColor: COLORS.white, lineWidth: 1 },
+      alternateRowStyles: {},
       columnStyles: { 0: { cellWidth: 100 } },
       horizontalPageBreak: true,
       horizontalPageBreakRepeat: 0,
+      // Darker orange means more of the week completed; the figures stay readable either way.
+      didParseCell: (d) => {
+        if (d.section !== 'body' || d.column.index === 0) return
+        const share = shares[d.row.index][d.column.index - 1]
+        const mix = (from: number, to: number) => Math.round(from + (to - from) * share)
+        d.cell.styles.fillColor = [mix(253, 196), mix(238, 88), mix(223, 12)]
+        d.cell.styles.textColor = share > 0.55 ? COLORS.white : COLORS.ink
+        d.cell.styles.halign = 'center'
+      },
     })
   }
   for (const s of report.students) {

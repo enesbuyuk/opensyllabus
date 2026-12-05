@@ -33,6 +33,7 @@ const schema = z.object({
   objectives: z.array(z.string()),
   estimated_minutes: z.coerce.number<number>().int().min(0).max(10_000),
   prerequisite_ids: z.array(z.string()),
+  complete_on_attendance: z.boolean(),
 })
 type FormValues = z.infer<typeof schema>
 
@@ -149,6 +150,7 @@ export function LessonEditorPage() {
       objectives: l.objectives,
       estimated_minutes: l.estimated_minutes,
       prerequisite_ids: l.prerequisites.map((p) => p.id),
+      complete_on_attendance: l.complete_on_attendance,
     })
   }, [l, form])
 
@@ -277,6 +279,19 @@ export function LessonEditorPage() {
                   <Input id="l-min" type="number" min={0} {...form.register('estimated_minutes')} />
                 </Field>
               </div>
+              <Controller
+                control={form.control}
+                name="complete_on_attendance"
+                render={({ field }) => (
+                  <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                    <Checkbox checked={field.value ?? false} onCheckedChange={(c) => field.onChange(c === true)} className="mt-0.5" />
+                    <span>
+                      Complete automatically from attendance
+                      <span className="block text-xs text-muted-foreground">Students marked present or late at this day&apos;s class complete the lesson, including classes already marked.</span>
+                    </span>
+                  </label>
+                )}
+              />
               <Field label="Video URL" htmlFor="l-video" error={errors.video_url?.message} hint="YouTube and Vimeo links are embedded.">
                 <Input id="l-video" type="url" placeholder="https://www.youtube.com/watch?v=…" {...form.register('video_url')} />
               </Field>

@@ -276,6 +276,7 @@ async fn admin_dashboard(state: &AppState, admin_user: &User) -> AppResult<Admin
             UNION ALL
             SELECT 'lesson_completed', u.name, l.title, '/lessons/' || l.id, lp.completed_at
             FROM lesson_progress lp JOIN users u ON u.id = lp.user_id JOIN lessons l ON l.id = lp.lesson_id
+            WHERE lp.source = 'student'
          ) ORDER BY at DESC LIMIT 12",
     )
     .fetch_all(pool)

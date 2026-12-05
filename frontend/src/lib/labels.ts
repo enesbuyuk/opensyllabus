@@ -1,4 +1,4 @@
-import type { AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, Recurrence, RecurrenceFreq, ReportLesson, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
+import type { AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, CompletionSource, Recurrence, RecurrenceFreq, ReportLesson, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
 import { formatPlainDate } from './utils'
 
 export const ASSIGNMENT_KIND_LABELS: Record<AssignmentKind, string> = {
@@ -184,4 +184,11 @@ export function lessonsByWeek(lessons: ReportLesson[]): [number, ReportLesson[]]
   const weeks = new Map<number, ReportLesson[]>()
   for (const l of lessons) weeks.set(l.week_number, [...(weeks.get(l.week_number) ?? []), l])
   return [...weeks.entries()].sort((a, b) => a[0] - b[0])
+}
+
+/** How a completion was recorded, when it was not the student's own doing. */
+export const COMPLETION_NOTES: Record<CompletionSource, string> = {
+  student: '',
+  instructor: 'by instructor',
+  attendance: 'from attendance',
 }
