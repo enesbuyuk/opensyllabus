@@ -1,5 +1,6 @@
 //! HTTP handlers. Each module owns one resource family; routes are wired in `router`.
 
+pub mod activity;
 pub mod analytics;
 pub mod announcements;
 pub mod assignments;

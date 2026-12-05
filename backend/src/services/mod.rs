@@ -1,6 +1,7 @@
 //! Business logic.
 
 pub mod accounts;
+pub mod activity;
 pub mod audit;
 pub mod background;
 pub mod completion;

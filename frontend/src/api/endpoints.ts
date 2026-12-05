@@ -15,6 +15,10 @@ export const authApi = {
   updateProfile: (body: { name?: string; username?: string; bio?: string; timezone?: string }) => api.patch<T.User>('/me', body),
 }
 
+export const activityApi = {
+  track: (path: string, kind: 'view' | 'ping' | 'resume') => api.post<void>('/me/activity', { path, kind }),
+}
+
 export const usersApi = {
   list: (q?: { role?: string; q?: string; course_id?: string }) => api.get<T.StudentListItem[]>('/users', q),
   create: (body: { email: string; username?: string; name: string; password?: string; course_ids: string[] }) =>
@@ -52,6 +56,7 @@ export const coursesApi = {
   studentProgress: (id: string, studentId: string) => api.get<T.CourseProgress>(`/courses/${id}/students/${studentId}/progress`),
   gradebook: (id: string, q?: { week_id?: string }) => api.get<T.Gradebook>(`/courses/${id}/gradebook`, q),
   setAttendanceCompletion: (id: string, enabled: boolean) => api.put<{ count: number }>(`/courses/${id}/attendance-completion`, { enabled }),
+  activity: (id: string, days: number) => api.get<T.CourseActivity>(`/courses/${id}/report/activity`, { days }),
   report: (id: string) => api.get<T.CourseReport>(`/courses/${id}/report`),
   attendance: (id: string) => api.get<T.CourseAttendance>(`/courses/${id}/attendance`),
   markAttendance: (id: string, body: { key: string; records: { student_id: string; status: T.AttendanceStatus | null }[] }) =>

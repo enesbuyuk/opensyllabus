@@ -62,6 +62,17 @@ only returned scores and feedback. A single student's PDF also leaves out the at
 be handed to that student, and lists every lesson and class. The class PDF is for the instructor and
 shows each student's lessons and classes as charts only.
 
+## Student activity
+
+The browser reports which application page a student has open; instructors are not tracked, and no
+address or browser details are stored. A **visit** is one opening of a page (reopening it within two
+minutes is the same visit). **Active time** is approximate: while the page is visible and the student
+used the mouse or keyboard in the last five minutes, a signal is sent every 30 seconds and the server
+adds the time between signals (gaps over 90 seconds add nothing). Watching a video without touching
+anything therefore stops counting after five minutes. The report shows a course's own pages plus the
+pages that span courses (dashboard, calendar and so on). Tracking starts with the version that
+introduced it; sign-ins, completions and submissions have earlier history.
+
 ## Week states on the timeline
 
 | State | Rule |

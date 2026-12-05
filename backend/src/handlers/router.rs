@@ -67,6 +67,8 @@ fn api_routes(state: &AppState) -> Router<AppState> {
         .route("/courses/{id}/gradebook.csv", get(progress::gradebook_csv))
         .route("/courses/{id}/report", get(reports::report))
         .route("/courses/{id}/report.csv", get(reports::report_csv))
+        .route("/courses/{id}/report/activity", get(activity::course_activity))
+        .route("/me/activity", post(activity::track))
         // Curriculum
         .route("/modules/{id}", axum::routing::patch(curriculum::update_module).delete(curriculum::delete_module))
         .route("/weeks/{id}", get(curriculum::get_week).patch(curriculum::update_week).delete(curriculum::delete_week))

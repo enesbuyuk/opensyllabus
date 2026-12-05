@@ -745,6 +745,37 @@ export interface CourseReport {
   students: StudentDetail[]
 }
 
+export type ActivityCategory =
+  | 'dashboard'
+  | 'courses'
+  | 'curriculum'
+  | 'lessons'
+  | 'assignments'
+  | 'calendar'
+  | 'meeting_notes'
+  | 'resources'
+  | 'announcements'
+  | 'progress'
+  | 'settings'
+
+export interface StudentActivity {
+  student_id: string
+  last_seen_at: string | null
+  active_days: number
+  visits: number
+  seconds: number
+  sign_ins: number
+  categories: { category: ActivityCategory; visits: number; seconds: number }[]
+  pages: { category: ActivityCategory; path: string; title: string; visits: number; seconds: number; last_at: string }[]
+  daily: { date: string; visits: number; seconds: number }[]
+  history: { kind: 'sign_in' | 'lesson' | 'submission'; title: string; at: string }[]
+}
+
+export interface CourseActivity {
+  tracking_since: string | null
+  students: StudentActivity[]
+}
+
 export interface Analytics {
   course_id: string | null
   course_title: string | null

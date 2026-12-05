@@ -13,6 +13,7 @@ import {
 import { Avatar, Kbd } from '@/components/ui/misc'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Tooltip } from '@/components/ui/tooltip'
+import { useActivityTracking } from '@/hooks/activity'
 import { usePlatformSettings } from '@/hooks/queries'
 import { useUser } from '@/lib/auth'
 import { BreadcrumbProvider, useBreadcrumbState } from '@/lib/breadcrumbs'
@@ -171,6 +172,7 @@ export function AppLayout() {
   const [searchOpen, setSearchOpen] = React.useState(false)
   const location = useLocation()
   const mainRef = React.useRef<HTMLElement>(null)
+  useActivityTracking()
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

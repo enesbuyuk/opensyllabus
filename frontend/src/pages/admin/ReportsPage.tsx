@@ -12,6 +12,7 @@ import { Input, NativeSelect } from '@/components/ui/input'
 import { Progress } from '@/components/ui/misc'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ActivityOverview, StudentActivityView } from '@/features/reports/ActivityViews'
 import { ReportMatrix, type MatrixKind } from '@/features/reports/ReportMatrix'
 import { StudentReportView } from '@/features/reports/StudentReportView'
 import { usePlatformSettings, useSelectedCourse } from '@/hooks/queries'
@@ -67,7 +68,7 @@ export function ReportsPage() {
   const settings = usePlatformSettings()
   const [params, setParams] = useSearchParams()
   const [exporting, setExporting] = React.useState(false)
-  const [view, setView] = React.useState<'all' | 'attention' | MatrixKind>('all')
+  const [view, setView] = React.useState<'all' | 'attention' | 'activity' | MatrixKind>('all')
   const [search, setSearch] = React.useState('')
   const [sort, setSort] = React.useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'name', dir: 1 })
   const q = useQuery({ queryKey: ['report', course?.id], queryFn: () => coursesApi.report(course!.id), enabled: !!course })
@@ -156,7 +157,10 @@ export function ReportsPage() {
       />
 
       {student ? (
-        <StudentReportView report={report} student={student} timezone={timezone} />
+        <>
+          <StudentReportView report={report} student={student} timezone={timezone} />
+          <StudentActivityView courseId={course.id} studentId={student.student.id} timezone={timezone} />
+        </>
       ) : (
         <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -171,13 +175,14 @@ export function ReportsPage() {
       ) : (
         <div className="space-y-3">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <Tabs value={view} onValueChange={(v) => setView(v as 'all' | 'attention' | MatrixKind)}>
+            <Tabs value={view} onValueChange={(v) => setView(v as 'all' | 'attention' | 'activity' | MatrixKind)}>
               <TabsList variant="segmented" className="max-w-full overflow-x-auto">
                 <TabsTrigger value="all">All students ({all.length})</TabsTrigger>
                 <TabsTrigger value="attention">Need attention ({attention})</TabsTrigger>
                 <TabsTrigger value="assignments">Assignments</TabsTrigger>
                 <TabsTrigger value="lessons">Lessons</TabsTrigger>
                 <TabsTrigger value="attendance">Attendance</TabsTrigger>
+                <TabsTrigger value="activity">Activity</TabsTrigger>
               </TabsList>
             </Tabs>
             <div className="relative sm:w-64">
@@ -188,6 +193,8 @@ export function ReportsPage() {
 
           {rows.length === 0 ? (
             <EmptyState icon={Users} title={needle ? 'No matching students' : 'Nobody needs attention'} />
+          ) : view === 'activity' ? (
+            <ActivityOverview courseId={course.id} students={rows} studentLink={studentLink} timezone={timezone} />
           ) : view !== 'all' && view !== 'attention' ? (
             <ReportMatrix report={report} kind={view} students={rows} studentLink={studentLink} />
           ) : (

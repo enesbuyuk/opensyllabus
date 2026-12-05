@@ -1,4 +1,4 @@
-import type { AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, CompletionSource, Recurrence, RecurrenceFreq, ReportLesson, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
+import type { ActivityCategory, AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, CompletionSource, Recurrence, RecurrenceFreq, ReportLesson, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
 import { formatPlainDate } from './utils'
 
 export const ASSIGNMENT_KIND_LABELS: Record<AssignmentKind, string> = {
@@ -191,4 +191,26 @@ export const COMPLETION_NOTES: Record<CompletionSource, string> = {
   student: '',
   instructor: 'by instructor',
   attendance: 'from attendance',
+}
+
+export const ACTIVITY_LABELS: Record<ActivityCategory, string> = {
+  dashboard: 'Dashboard',
+  courses: 'Courses',
+  curriculum: 'Curriculum and weeks',
+  lessons: 'Lessons',
+  assignments: 'Assignments',
+  calendar: 'Calendar',
+  meeting_notes: 'Meeting notes',
+  resources: 'Resources',
+  announcements: 'Announcements',
+  progress: 'Progress',
+  settings: 'Settings',
+}
+
+/** Time on pages, rounded; always shown as approximate. */
+export function formatActiveTime(seconds: number) {
+  if (!seconds) return '0 min'
+  if (seconds < 60) return '<1 min'
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? `≈ ${minutes} min` : `≈ ${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
