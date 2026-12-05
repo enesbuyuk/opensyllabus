@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { errorMessage } from '@/lib/errors'
 import { ATTENDANCE_LABELS, ATTENDANCE_STYLE, attendanceSessionLabel, COMPLETION_NOTES, lessonsByWeek, reportFlags, STATE_LABELS } from '@/lib/labels'
-import { cn, formatDate, formatDateTime, formatScore } from '@/lib/utils'
+import { cn, formatDate, formatDateTime, formatPlainDate, formatScore } from '@/lib/utils'
 import type { CourseReport, StudentDetail } from '@/types/api'
 
 const pct = (v: number | null) => (v != null ? `${v}%` : '—')
@@ -78,6 +78,7 @@ export function StudentReportView({ report, student: s, timezone }: { report: Co
           <TableHeader>
             <TableRow>
               <TableHead className="pl-5">Assignment</TableHead>
+              <TableHead>Given</TableHead>
               <TableHead>Due</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="pr-5 text-right">Score</TableHead>
@@ -99,6 +100,7 @@ export function StudentReportView({ report, student: s, timezone }: { report: Co
                       </p>
                     ))}
                   </TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(x.given_at, timezone)}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">{x.due_at ? formatDate(x.due_at, timezone) : '—'}</TableCell>
                   <TableCell>
                     <span className="flex flex-wrap gap-1">
@@ -135,6 +137,7 @@ export function StudentReportView({ report, student: s, timezone }: { report: Co
                     <li key={l.id} className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
                       <Link to={`/lessons/${l.id}`} className="min-w-0 flex-1 truncate hover:underline">
                         {l.title}
+                        {l.date && <span className="text-xs text-muted-foreground"> · {formatPlainDate(l.date)}{l.cancelled ? ' (class cancelled)' : ''}</span>}
                       </Link>
                       <span className={cn('text-xs', done ? 'text-success' : 'text-muted-foreground')}>
                         {done ? `Completed ${formatDate(done.at, timezone)} ${COMPLETION_NOTES[done.source]}` : 'Not completed'}

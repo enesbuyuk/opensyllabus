@@ -705,12 +705,18 @@ export interface ReportLesson {
   week_number: number
   day_number: number
   title: string
+  /** Date of its class (YYYY-MM-DD). */
+  date: string | null
+  starts_at: string | null
+  cancelled: boolean
 }
 
 export interface ReportAssignment {
   id: string
   title: string
   week_number: number | null
+  /** When it was given out. */
+  given_at: string
   due_at: string | null
   max_grade: number
 }

@@ -12,6 +12,7 @@ import { Input, NativeSelect } from '@/components/ui/input'
 import { Progress } from '@/components/ui/misc'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { CourseContent } from '@/features/reports/CourseContent'
 import { ActivityOverview, StudentActivityView } from '@/features/reports/ActivityViews'
 import { ReportMatrix, type MatrixKind } from '@/features/reports/ReportMatrix'
 import { StudentReportView } from '@/features/reports/StudentReportView'
@@ -169,6 +170,8 @@ export function ReportsPage() {
         <StatCard label="Average attendance" value={average(active.map((s) => s.attendance.rate_percent))} icon={CalendarCheck} hint="Students with marked classes" />
         <StatCard label="Awaiting review" value={awaiting} icon={ClipboardCheck} hint={<Link to="/admin/reviews" className="hover:underline">Open submission reviews</Link>} />
       </div>
+
+      <CourseContent report={report} timezone={timezone} />
 
       {all.length === 0 ? (
         <EmptyState icon={Users} title="No students enrolled" description="Reports appear once students are enrolled in this course." />

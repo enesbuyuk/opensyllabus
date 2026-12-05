@@ -8,6 +8,7 @@ use axum::{
     http::{header, HeaderValue},
     response::{IntoResponse, Response},
 };
+use chrono::NaiveDate;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -20,8 +21,8 @@ use crate::{
         course::Course,
         user::UserSummary,
     },
-    services::progress::student_state,
-    util::now,
+    services::{progress::student_state, schedule},
+    util::{fmt_ts, now},
     AppState,
 };
 
@@ -51,6 +52,14 @@ pub struct ReportLesson {
     pub week_number: i64,
     pub day_number: i64,
     pub title: String,
+    /// Date of the lesson's class (YYYY-MM-DD), moves included; none without a start date or class day.
+    #[sqlx(default)]
+    pub date: Option<String>,
+    #[sqlx(default)]
+    pub starts_at: Option<String>,
+    /// That class was called off.
+    #[sqlx(default)]
+    pub cancelled: bool,
 }
 
 /// An assignment that counts toward progress.
@@ -59,6 +68,8 @@ pub struct ReportAssignment {
     pub id: String,
     pub title: String,
     pub week_number: Option<i64>,
+    /// Publication date; else when it was published or created.
+    pub given_at: String,
     pub due_at: Option<String>,
     pub max_grade: f64,
 }
@@ -135,8 +146,24 @@ async fn build(state: &AppState, course: &Course) -> AppResult<CourseReport> {
     .fetch_all(&state.pool)
     .await?;
     lessons.retain(|l| lesson_ids.contains(l.id.as_str()));
+    let schedule = super::courses::load_schedule(state, &course.id).await?;
+    let changes = schedule::overrides(&state.pool, &course.id).await?;
+    let start = course.start_date.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+    let tz: chrono_tz::Tz = schedule.timezone.parse().unwrap_or(chrono_tz::UTC);
+    for l in &mut lessons {
+        if let Some(slot) = schedule.slots.iter().find(|s| s.day_number == l.day_number) {
+            let class = schedule::class(start, l.week_number, slot, changes.get(&(l.week_number, l.day_number)), tz);
+            l.date = class.date.map(|d| d.format("%Y-%m-%d").to_string());
+            l.starts_at = class.starts.map(fmt_ts);
+            l.cancelled = class.cancelled;
+        }
+    }
     let mut assignments: Vec<ReportAssignment> = sqlx::query_as(
-        "SELECT a.id, a.title, w.week_number, a.due_at, a.max_grade FROM assignments a LEFT JOIN weeks w ON w.id = a.week_id
+        "SELECT a.id, a.title, w.week_number, a.due_at, a.max_grade,
+                COALESCE(a.publish_at,
+                  (SELECT MIN(g.created_at) FROM audit_logs g WHERE g.entity_id = a.id AND g.action = 'assignment.published'),
+                  a.created_at) AS given_at
+         FROM assignments a LEFT JOIN weeks w ON w.id = a.week_id
          WHERE a.course_id = ? ORDER BY w.week_number IS NULL, w.week_number, a.due_at, a.created_at",
     )
     .bind(&course.id)

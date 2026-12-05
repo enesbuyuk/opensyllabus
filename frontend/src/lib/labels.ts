@@ -1,4 +1,4 @@
-import type { ActivityCategory, AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, CompletionSource, Recurrence, RecurrenceFreq, ReportLesson, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
+import type { ActivityCategory, AssignmentKind, AttendanceSession, AttendanceStatus, CalendarEntry, CompletionSource, Recurrence, RecurrenceFreq, ReportLesson, ReportWork, ResourceKind, StudentAssignmentState, StudentReport, SubmissionStatus } from '@/types/api'
 import { formatPlainDate } from './utils'
 
 export const ASSIGNMENT_KIND_LABELS: Record<AssignmentKind, string> = {
@@ -214,3 +214,24 @@ export function formatActiveTime(seconds: number) {
   const minutes = Math.round(seconds / 60)
   return minutes < 60 ? `≈ ${minutes} min` : `≈ ${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
+
+const byDate = (a: ReportLesson, b: ReportLesson) => (a.starts_at ?? '').localeCompare(b.starts_at ?? '') || a.week_number - b.week_number || a.day_number - b.day_number
+
+/**
+ * Lessons whose class date has come (cancelled ones included, marked as such) and how many are still
+ * ahead. Without any class dates every lesson is listed.
+ */
+export function taughtLessons(lessons: ReportLesson[], now = new Date().toISOString()) {
+  const dated = lessons.some((l) => l.starts_at)
+  const taught = dated ? lessons.filter((l) => l.starts_at && l.starts_at <= now).sort(byDate) : lessons
+  const upcoming = dated ? lessons.filter((l) => l.starts_at && l.starts_at > now && !l.cancelled).length : 0
+  const unscheduled = dated ? lessons.filter((l) => !l.starts_at).length : 0
+  const notes = [
+    upcoming && `${upcoming} more ${upcoming === 1 ? 'lesson' : 'lessons'} still ahead`,
+    unscheduled && `${unscheduled} without a class day in the schedule`,
+  ].filter(Boolean)
+  return { dated, taught, note: notes.join(' · ') }
+}
+
+/** Whether the student has handed the assignment in. */
+export const handedIn = (w: ReportWork) => !['not_started', 'draft', 'missing'].includes(w.state)

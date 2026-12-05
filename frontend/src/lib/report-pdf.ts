@@ -2,10 +2,10 @@
 // A single student's report may be handed to that student, so it carries no unreturned scores
 // and none of the instructor's attention flags.
 import type { jsPDF } from 'jspdf'
-import { ATTENDANCE_LABELS, attendanceSessionLabel, COMPLETION_NOTES, lessonsByWeek, reportFlags, STATE_LABELS } from '@/lib/labels'
+import { ATTENDANCE_LABELS, attendanceSessionLabel, COMPLETION_NOTES, handedIn, lessonsByWeek, reportFlags, STATE_LABELS, taughtLessons } from '@/lib/labels'
 import { createPdf } from '@/lib/pdf'
 import { banner, bar, box, COLORS, contentWidth, ensure, fit, heading, MARGIN, pageHeight, pageWidth, stackedBar, table, text, tiles, timeline, weekColumns, type Rgb } from '@/lib/pdf-charts'
-import { formatDate, formatDateTime, formatScore } from '@/lib/utils'
+import { formatDate, formatDateTime, formatPlainDate, formatScore } from '@/lib/utils'
 import type { AttendanceStatus, CourseReport, ReportAssignment, StudentDetail } from '@/types/api'
 
 export interface ReportPdfOptions {
@@ -131,33 +131,34 @@ function renderStudent(doc: jsPDF, s: StudentDetail, { report, timezone, platfor
     y = scoreBars(doc, y, s, report.assignments)
     y = heading(doc, y, 'Assignment details')
     y = table(doc, y, {
-      head: [['Week', 'Assignment', 'Due', 'Status', 'Score', 'Feedback']],
+      head: [['Week', 'Assignment', 'Given', 'Due', 'Status', 'Score', 'Feedback']],
       body: report.assignments.map((x) => {
         const w = s.work[x.id]
         return [
           x.week_number ?? '',
           x.title,
+          formatDate(x.given_at, timezone),
           x.due_at ? formatDate(x.due_at, timezone) : '',
           `${STATE_LABELS[w.state]}${w.is_late && w.state !== 'late' ? ' (late)' : ''}`,
           w.released ? formatScore(w.score, x.max_grade) : '—',
           w.feedback.join('\n\n'),
         ]
       }),
-      columnStyles: { 0: { cellWidth: 36 }, 1: { cellWidth: 120 }, 2: { cellWidth: 62 }, 3: { cellWidth: 62 }, 4: { cellWidth: 52 } },
+      columnStyles: { 0: { cellWidth: 34 }, 1: { cellWidth: 100 }, 2: { cellWidth: 58 }, 3: { cellWidth: 58 }, 4: { cellWidth: 58 }, 5: { cellWidth: 48 } },
     })
   }
   if (inClassReport) return
   if (report.lessons.length) {
     y = heading(doc, y, 'Lessons')
     y = table(doc, y, {
-      head: [['Week', 'Day', 'Lesson', 'Completed']],
+      head: [['Week', 'Day', 'Class date', 'Lesson', 'Completed']],
       body: report.lessons.map((l) => {
         const done = s.completed_lessons[l.id]
-        return [l.week_number, l.day_number, l.title, done ? `${formatDate(done.at, timezone)} ${COMPLETION_NOTES[done.source]}`.trim() : 'Not completed']
+        return [l.week_number, l.day_number, l.date ? `${formatPlainDate(l.date)}${l.cancelled ? ' (cancelled)' : ''}` : '—', l.title, done ? `${formatDate(done.at, timezone)} ${COMPLETION_NOTES[done.source]}`.trim() : 'Not completed']
       }),
-      columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: 34 }, 3: { cellWidth: 140 } },
+      columnStyles: { 0: { cellWidth: 36 }, 1: { cellWidth: 30 }, 2: { cellWidth: 72 }, 4: { cellWidth: 132 } },
       didParseCell: (d) => {
-        if (d.section === 'body' && d.column.index === 3) d.cell.styles.textColor = d.cell.raw === 'Not completed' ? COLORS.muted : COLORS.primary
+        if (d.section === 'body' && d.column.index === 4) d.cell.styles.textColor = d.cell.raw === 'Not completed' ? COLORS.muted : COLORS.primary
       },
     })
   }
@@ -216,6 +217,47 @@ function studentBars(doc: jsPDF, y: number, students: StudentDetail[]) {
   return top + 16
 }
 
+/** What the instructor taught and gave out, by name and date. */
+function courseContent(doc: jsPDF, y: number, { report, timezone }: ReportPdfOptions) {
+  const { dated, taught, note } = taughtLessons(report.lessons)
+  let top = y
+  if (report.lessons.length) {
+    top = heading(doc, top, dated ? 'Lessons taught' : 'Lessons')
+    top = table(doc, top, {
+      head: [['Date', 'Week · day', 'Lesson']],
+      body: taught.length
+        ? taught.map((l) => [l.date ? formatPlainDate(l.date, { weekday: 'short' }) : '—', `W${l.week_number} · D${l.day_number}`, l.cancelled ? `${l.title} (class cancelled)` : l.title])
+        : [[{ content: 'No class has taken place yet', colSpan: 3 }]],
+      styles: { fontSize: 7.5, cellPadding: 3 },
+      columnStyles: { 0: { cellWidth: 100 }, 1: { cellWidth: 60 } },
+      didParseCell: (d) => {
+        if (d.section === 'body' && taught[d.row.index]?.cancelled) d.cell.styles.textColor = COLORS.muted
+      },
+    })
+    if (note) {
+      text(doc, `${note}.`, MARGIN, top - 10, { size: 8, color: COLORS.muted })
+      top += 8
+    }
+  }
+  if (report.assignments.length) {
+    top = heading(doc, top, 'Assignments given')
+    top = table(doc, top, {
+      head: [['Assignment', 'Week', 'Given', 'Due', 'Handed in', 'Graded']],
+      body: report.assignments.map((a) => [
+        a.title,
+        a.week_number ?? '',
+        formatDate(a.given_at, timezone),
+        a.due_at ? formatDate(a.due_at, timezone) : 'No due date',
+        `${report.students.filter((s) => handedIn(s.work[a.id])).length}/${report.students.length}`,
+        `${report.students.filter((s) => s.work[a.id].state === 'graded').length}/${report.students.length}`,
+      ]),
+      styles: { fontSize: 7.5, cellPadding: 3 },
+      columnStyles: { 1: { cellWidth: 34 }, 2: { cellWidth: 66 }, 3: { cellWidth: 66 }, 4: { cellWidth: 56 }, 5: { cellWidth: 44 } },
+    })
+  }
+  return top
+}
+
 /** The class at a glance, then a report for every student. */
 export async function downloadCourseReportPdf(options: ReportPdfOptions) {
   const { report, timezone, platformName } = options
@@ -236,6 +278,7 @@ export async function downloadCourseReportPdf(options: ReportPdfOptions) {
     { label: 'Average grade', value: pct(grade), note: 'Returned grades', percent: grade },
     { label: 'Attendance', value: pct(attendance), note: 'Class average', percent: attendance },
   ])
+  y = courseContent(doc, y, options)
   if (report.students.length) {
     y = heading(doc, y, 'Students at a glance', 50)
     y = studentBars(doc, y, report.students)

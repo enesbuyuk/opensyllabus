@@ -62,6 +62,10 @@ only returned scores and feedback. A single student's PDF also leaves out the at
 be handed to that student, and lists every lesson and class. The class PDF is for the instructor and
 shows each student's lessons and classes as charts only.
 
+The report overview and the first page of the class PDF list the **lessons taught** (countable lessons
+whose class time has passed, with the class date including moves; cancelled ones are marked) and the
+**assignments given** (with the publication date, else when the assignment was published or created).
+
 ## Student activity
 
 The browser reports which application page a student has open; instructors are not tracked, and no

@@ -87,3 +87,45 @@ async fn report_summarises_every_student_for_instructors_only() {
     let text = String::from_utf8(csv.raw).unwrap();
     assert!(text.contains("\"ada@example.com\"") && text.contains("\"50.0\""), "{text}");
 }
+
+#[tokio::test]
+async fn report_dates_lessons_and_assignments() {
+    let app = TestApp::new().await;
+    let mut admin = app.admin().await;
+    let (course_id, week_id, lessons) = published_course(&mut admin).await;
+    admin.patch(&format!("/api/v1/weeks/{week_id}"), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    for l in &lessons[..2] {
+        admin.patch(&format!("/api/v1/lessons/{l}"), json!({ "status": "published" })).await.assert(StatusCode::OK);
+    }
+    admin.patch(&format!("/api/v1/courses/{course_id}"), json!({ "start_date": "2020-01-06" })).await.assert(StatusCode::OK);
+    admin
+        .put(
+            &format!("/api/v1/courses/{course_id}/schedule"),
+            json!({ "timezone": "Europe/Istanbul", "slots": [
+                { "day_number": 1, "weekday": 1, "start_time": "10:00" },
+                { "day_number": 2, "weekday": 2, "start_time": "10:00" } ] }),
+        )
+        .await
+        .assert(StatusCode::OK);
+    admin
+        .put(&format!("/api/v1/courses/{course_id}/classes/1/1"), json!({ "date": "2020-01-09", "start_time": "10:00" }))
+        .await
+        .assert(StatusCode::OK);
+    admin
+        .put(&format!("/api/v1/courses/{course_id}/classes/1/2"), json!({ "start_time": "10:00", "cancelled": true }))
+        .await
+        .assert(StatusCode::OK);
+    admin
+        .post(
+            "/api/v1/assignments",
+            json!({ "course_id": course_id, "week_id": week_id, "title": "Report", "kind": "written", "status": "published" }),
+        )
+        .await
+        .assert(StatusCode::CREATED);
+    let r = admin.get(&format!("/api/v1/courses/{course_id}/report")).await.assert(StatusCode::OK);
+    assert_eq!(r.body["lessons"][0]["date"], "2020-01-09");
+    assert_eq!(r.body["lessons"][0]["cancelled"], false);
+    assert_eq!(r.body["lessons"][1]["date"], "2020-01-07");
+    assert_eq!(r.body["lessons"][1]["cancelled"], true);
+    assert!(r.body["assignments"][0]["given_at"].as_str().unwrap().starts_with("20"));
+}
